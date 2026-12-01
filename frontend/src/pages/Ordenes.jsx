@@ -19,6 +19,8 @@ function Ordenes() {
   const [historialOrden, setHistorialOrden] = useState([]);
   const [ordenHistorial, setOrdenHistorial] = useState(null); 
   const [mostrarHistorialOrden, setMostrarHistorialOrden] = useState(false);
+  const [reingresoPendiente, setReingresoPendiente] = useState(null);
+  const [estadoReingreso, setEstadoReingreso] = useState("");
   const [filtroDashboard, setFiltroDashboard] = useState("");
   const [tecnicos, setTecnicos] = useState([]);
   const [
@@ -913,6 +915,48 @@ function Ordenes() {
       return;
     }
 
+    setEstadoReingreso("");
+    setReingresoPendiente({ orden, motivo });
+  }
+
+  async function confirmarReingreso() {
+    if (
+      !reingresoPendiente ||
+      !estadoReingreso ||
+      !estados.some(
+        estado => String(estado.id) === String(estadoReingreso)
+      ) ||
+      String(estadoReingreso) === String(reingresoPendiente.orden.estado_id)
+    ) {
+      alert("Debe seleccionar un estado diferente al estado actual.");
+      return;
+    }
+
+    const { orden, motivo } = reingresoPendiente;
+    const estadoNuevoNombre =
+      estados.find(
+        estado => String(estado.id) === String(estadoReingreso)
+      )?.nombre || estadoReingreso;
+    const fechaRecepcion = new Date();
+    const diasPorPrioridad = {
+      ALTA: 2,
+      MEDIA: 4,
+      BAJA: 6
+    };
+    const diasSLA =
+      diasPorPrioridad[
+        orden.prioridad_calculada?.toUpperCase()
+      ] || 4;
+    const fechaMaxima = sumarDiasHabiles(
+      fechaRecepcion,
+      diasSLA
+    );
+
+    if (!fechaMaxima) {
+      alert("No se pudo calcular la fecha máxima de atención.");
+      return;
+    }
+
     const response = await fetch(
       `/api/ordenes/${orden.id}`,
       {
@@ -927,7 +971,7 @@ function Ordenes() {
           cliente: orden.cliente,
           tipo_servicio_id: orden.tipo_servicio_id,
           transporte_id: orden.transporte_id,
-          estado_id: orden.estado_id,
+          estado_id: estadoReingreso,
           observaciones: orden.observaciones,
           evento_agil: orden.evento_agil,
           ivc: orden.ivc,
@@ -955,6 +999,9 @@ function Ordenes() {
       return;
     }
 
+    setReingresoPendiente(null);
+    setEstadoReingreso("");
+
     const usuarioActual = JSON.parse(localStorage.getItem("usuario"));
     if (!usuarioActual) {
 
@@ -976,9 +1023,8 @@ function Ordenes() {
           orden_id: orden.id,
           usuario_id: usuarioActual.id,
           estado_anterior: orden.estado_id,
-          estado_nuevo: orden.estado_id,
-          comentario:
-            `OST ${orden.numero_ost} reingresada. Motivo: ${motivo}. Reingreso #${(orden.cantidad_reingresos || 0) + 1}`
+          estado_nuevo: estadoReingreso,
+          comentario: `OST ${orden.numero_ost} reingresada. Estado cambiado de ${orden.estado || orden.estado_id} a ${estadoNuevoNombre}. Motivo: ${motivo}. Reingreso #${(orden.cantidad_reingresos || 0) + 1}`
         })
       }
     );
@@ -1397,6 +1443,14 @@ function Ordenes() {
       );
     }
   }, [location]);
+
+  const estadosDisponiblesReingreso = reingresoPendiente
+    ? estados.filter(
+        estado =>
+          String(estado.id) !==
+          String(reingresoPendiente.orden.estado_id)
+      )
+    : [];
 
   return (
 
@@ -2420,6 +2474,77 @@ function Ordenes() {
             setMostrarHistorialOrden(false)
           }
         />
+
+        {reingresoPendiente && (
+          <div className="modal-overlay">
+            <div
+              className="modal-content"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="estado-reingreso-titulo"
+              style={{ maxWidth: "480px" }}
+            >
+              <h3 id="estado-reingreso-titulo">
+                Seleccionar nuevo estado
+              </h3>
+              <p>
+                Elija el estado al que pasará la OST{" "}
+                {reingresoPendiente.orden.numero_ost} al reingresarla.
+              </p>
+              <select
+                style={{
+                  width: "100%",
+                  padding: "10px",
+                  borderRadius: "6px",
+                  border: "1px solid #d1d5db"
+                }}
+                value={estadoReingreso}
+                onChange={event => setEstadoReingreso(event.target.value)}
+                disabled={estadosDisponiblesReingreso.length === 0}
+              >
+                <option value="">Seleccionar Estado</option>
+                {estadosDisponiblesReingreso.map(estado => (
+                  <option key={estado.id} value={estado.id}>
+                    {estado.nombre}
+                  </option>
+                ))}
+              </select>
+              {estadosDisponiblesReingreso.length === 0 && (
+                <p role="alert">
+                  No hay otros estados disponibles para esta orden.
+                </p>
+              )}
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  gap: "10px",
+                  marginTop: "20px"
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReingresoPendiente(null);
+                    setEstadoReingreso("");
+                  }}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmarReingreso}
+                  disabled={
+                    !estadoReingreso ||
+                    estadosDisponiblesReingreso.length === 0
+                  }
+                >
+                  Reingresar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
       </div>
     </div>

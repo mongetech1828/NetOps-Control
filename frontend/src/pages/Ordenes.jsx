@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import HistorialOrdenModal from "../components/HistorialOrdenModal";
 import * as XLSX from "xlsx";
+import { crearFechaLocal, diasRestantes } from "../utils/fechas";
 
 function Ordenes() {
 
@@ -12,6 +13,7 @@ function Ordenes() {
   const [filtroLinea, setFiltroLinea] = useState("");
   const [filtroEvento, setFiltroEvento] = useState("");
   const [filtroEstado, setFiltroEstado] = useState("");
+  const [filtroPeriodoCompromiso, setFiltroPeriodoCompromiso] = useState("");
   const [estados, setEstados] = useState([]);
   const [tiposServicio, setTiposServicio] = useState([]);
   const [transporte, setTransporte] = useState([]);
@@ -141,24 +143,17 @@ function Ordenes() {
     );
   }
 
-  function crearFechaLocal(fecha) {
-    const fechaISO = fecha instanceof Date
-      ? formatearFechaDB(fecha)
-      : String(fecha || "").slice(0, 10);
-    const [anio, mes, dia] = fechaISO.split("-").map(Number);
+  function crearDiaLocalCompromiso(fechaTexto) {
+    if (!fechaTexto) return null;
 
-    if (!anio || !mes || !dia) return null;
+    const fecha = new Date(fechaTexto);
+    if (Number.isNaN(fecha.getTime())) return null;
 
-    const resultado = new Date(anio, mes - 1, dia);
-    if (
-      resultado.getFullYear() !== anio ||
-      resultado.getMonth() !== mes - 1 ||
-      resultado.getDate() !== dia
-    ) {
-      return null;
-    }
-
-    return resultado;
+    return new Date(
+      fecha.getFullYear(),
+      fecha.getMonth(),
+      fecha.getDate()
+    );
   }
 
   async function notificarGuardadoParcial(mensaje) {
@@ -1194,16 +1189,6 @@ function Ordenes() {
     );
   }
 
-  // Función para calcular los días restantes hasta la fecha máxima de atención
-  function diasRestantes(fechaMaxima) {
-    const fecha = crearFechaLocal(fechaMaxima);
-    if (!fecha) return null;
-
-    const hoy = new Date();
-    hoy.setHours(0, 0, 0, 0);
-    return Math.round((fecha - hoy) / (1000 * 60 * 60 * 24));
-  }  
-
   // Función para obtener el puntaje según el nivel
   function obtenerPuntaje(
     nivel
@@ -1300,6 +1285,49 @@ function Ordenes() {
           .includes(filtroEvento.toLowerCase())
       )
       .filter((orden) => !filtroEstado || orden.estado === filtroEstado)
+      .filter((orden) => {
+        if (!filtroPeriodoCompromiso) return true;
+
+        const fechaCompromiso = crearDiaLocalCompromiso(
+          orden.fecha_compromiso_cliente
+        );
+        const hoy = crearFechaLocal(new Date());
+        if (!fechaCompromiso || !hoy) return false;
+
+        if (
+          filtroPeriodoCompromiso === "dia" ||
+          filtroPeriodoCompromiso === "manana"
+        ) {
+          const diaFiltro = new Date(hoy);
+          if (filtroPeriodoCompromiso === "manana") {
+            diaFiltro.setDate(diaFiltro.getDate() + 1);
+          }
+          return fechaCompromiso.getTime() === diaFiltro.getTime();
+        }
+
+        if (filtroPeriodoCompromiso === "semana") {
+          const inicioSemana = new Date(hoy);
+          inicioSemana.setDate(
+            hoy.getDate() - ((hoy.getDay() + 6) % 7)
+          );
+          const inicioSemanaSiguiente = new Date(inicioSemana);
+          inicioSemanaSiguiente.setDate(inicioSemana.getDate() + 7);
+
+          return (
+            fechaCompromiso >= inicioSemana &&
+            fechaCompromiso < inicioSemanaSiguiente
+          );
+        }
+
+        if (filtroPeriodoCompromiso === "mes") {
+          return (
+            fechaCompromiso.getFullYear() === hoy.getFullYear() &&
+            fechaCompromiso.getMonth() === hoy.getMonth()
+          );
+        }
+
+        return true;
+      })
       .filter((orden) => {
 
         //Si viene desde Dahboard, aplicar el filtro correspondiente
@@ -2320,6 +2348,23 @@ function Ordenes() {
             ))}
           </select>
 
+          <select
+            aria-label="Filtrar por fecha de compromiso"
+            style={{
+              padding: "10px",
+              borderRadius: "6px",
+              border: "1px solid #d1d5db"
+            }}
+            value={filtroPeriodoCompromiso}
+            onChange={(e) => setFiltroPeriodoCompromiso(e.target.value)}
+          >
+            <option value="">Todas las fechas</option>
+            <option value="dia">Día (hoy)</option>
+            <option value="manana">Día (mañana)</option>
+            <option value="semana">Semana actual</option>
+            <option value="mes">Mes actual</option>
+          </select>
+
           <button 
             style={{
               padding: "10px",
@@ -2393,10 +2438,11 @@ function Ordenes() {
               <th>OST</th>
               <th>Línea</th>
               <th>Evento AGIL</th>
-              <th>Cliente</th>
+              <th className="ordenes-client-column">Cliente</th>
               <th>Servicio</th>
               <th>Transporte</th>
               <th>Estado</th>
+              <th className="ordenes-technicians-column">Técnicos</th>
               <th>Cumpl.</th>
               <th>Prioridad</th>
               <th>F. Compromiso</th>
@@ -2412,10 +2458,13 @@ function Ordenes() {
                   <td>{orden.numero_ost}</td>
                   <td>{orden.numero_linea}</td>
                   <td>{orden.evento_agil}</td>
-                  <td>{orden.cliente}</td>
+                  <td className="ordenes-client-column">{orden.cliente}</td>
                   <td>{orden.tipo_servicio || "-"}</td>
                   <td>{orden.transporte || "-"}</td>
                   <td>{orden.estado}</td>
+                  <td className="ordenes-technicians-column">
+                    {orden.tecnicos?.map((tecnico) => tecnico.nombre).join(", ") || "-"}
+                  </td>
                   <td>
                     {diasRestantes(
                       obtenerFechaObjetivo(orden)
@@ -2435,27 +2484,29 @@ function Ordenes() {
                     )}
                   </td>
                   <td>
-                    <div style={{
-                      display: "flex",
-                      gap: "4px",
-                      justifyContent: "center"
-                    }}>
+                    <div className="table-actions">
                       <button
+                        aria-label="Editar"
+                        title="Editar"
                         onClick={() => editarOrden(orden)}
                         >
                           Editar
                       </button>
                       <button
+                        aria-label="Reingresar"
+                        title="Reingresar"
                         onClick={() => reingresarOrden(orden)}
                         >
-                          Reingresar
+                          Reing.
                       </button>
                       <button
                         variant="outline"
                         size="sm"
+                        aria-label="Historial"
+                        title="Historial"
                         onClick={() => verHistorial(orden)}
                         >
-                          Historial
+                          Hist
                       </button>
                     </div>
                   </td>

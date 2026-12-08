@@ -5,6 +5,7 @@ import {
   clasificarSLAActualSIGA,
   cargarMovimientosSIGA
 } from "../utils/sigaSla";
+import { diasRestantes } from "../utils/fechas";
 
 async function cargarSigasDashboard(onKpisLoaded) {
   try {
@@ -120,9 +121,6 @@ function Dashboard({perfil}) {
             orden.estado !== "Devuelta"
         );
 
-        const hoy = new Date();
-        hoy.setHours(0, 0, 0, 0);
-
         let dentroSLA = 0;
         let porVencer = 0;
         let vencenHoy = 0;
@@ -157,15 +155,11 @@ function Dashboard({perfil}) {
 
           if (fechaObjetivo) {
 
-            const fecha = new Date(fechaObjetivo);
+            const diferenciaDias = diasRestantes(fechaObjetivo);
 
-            fecha.setHours(0, 0, 0, 0);
-
-            const diferenciaDias = Math.ceil(
-              (fecha - hoy) /
-              (1000 * 60 * 60 * 24)
-            );
-
+            if (diferenciaDias === null) {
+              return;
+            }
             if (diferenciaDias > 2) {
               dentroSLA++;
             }

@@ -421,3 +421,28 @@ code {
   font-weight: 700;
   white-space: nowrap;
 }
+
+.table-actions {
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+}
+
+.table-actions button {
+  padding: 3px 5px;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.ordenes-client-column {
+  width: 20%;
+  max-width: 20%;
+  overflow-wrap: anywhere;
+}
+
+.ordenes-technicians-column {
+  width: 14%;
+  max-width: 14%;
+  overflow-wrap: anywhere;
+}

@@ -1536,11 +1536,7 @@ function SIGA() {
                   </span>
                 </td>
                 <td>
-                  <div style={{
-                      display: "flex",
-                      gap: "4px",
-                      justifyContent: "center"
-                    }}>
+                  <div className="table-actions">
                     <button
                       onClick={() => editarSIGA(siga)}
                     >

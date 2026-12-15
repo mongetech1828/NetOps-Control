@@ -49,7 +49,11 @@ function MainLayout({
           <NavLink to="/reporte-agentes" className="sidebar-link">
             Reporte Agentes
           </NavLink>
-          
+
+          <NavLink to="/aprovisionamiento" className="sidebar-link">
+            Aprovisionamiento
+          </NavLink>
+
           <NavLink to="/reportes" className="sidebar-link">
             Reportes
           </NavLink>

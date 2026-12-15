@@ -10,6 +10,7 @@ const Tecnicos = lazy(() => import("../pages/Tecnicos"));
 const ReporteAgentes = lazy(() => import("../pages/ReporteAgentes"));
 const Reportes = lazy(() => import("../pages/Reportes"));
 const Administracion = lazy(() => import("../pages/Administracion"));
+const Aprovisionamiento = lazy(() => import("../pages/Aprovisionamiento"));
 
 function AppRoutes({ perfil, onLogout }) {
 
@@ -56,6 +57,11 @@ function AppRoutes({ perfil, onLogout }) {
           <Route
             path="/administracion"
             element={<Administracion />}
+          />
+
+          <Route
+            path="/aprovisionamiento"
+            element={<Aprovisionamiento />}
           />
 
         </Routes>

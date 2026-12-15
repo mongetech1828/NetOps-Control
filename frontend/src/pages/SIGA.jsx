@@ -1035,7 +1035,7 @@ function SIGA() {
       grupo_gestion_id: siga.grupo_gestion_id || "",
       tecnico_id: siga.tecnico_id || "",
       fecha_recepcion: siga.fecha_recepcion
-        ? siga.fecha_recepcion.substring(0, 16)
+        ? formatearFechaHoraInput(siga.fecha_recepcion)
         : "",
       descripcion: siga.descripcion || "",
       observaciones: siga.observaciones || ""

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import * as XLSX from "xlsx";
 
 const FORMULARIO_VACIO = {
   tipo_caso_id: "",
@@ -133,6 +134,28 @@ function obtenerIdsAsignados(caso) {
   return Array.isArray(ids) ? ids : [];
 }
 
+function obtenerLista(valor) {
+  if (Array.isArray(valor)) return valor;
+  if (typeof valor === "string") {
+    try {
+      const lista = JSON.parse(valor);
+      return Array.isArray(lista) ? lista : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function normalizarIdUsuario(valor) {
+  const id = String(valor ?? "").trim();
+  if (/^[1-9]\d*$/.test(id)) return id;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    return id;
+  }
+  return null;
+}
+
 async function consultarCasos() {
   const respuesta = await fetch("/api/aprovisionamiento");
   if (!respuesta.ok) {
@@ -171,14 +194,29 @@ function Aprovisionamiento() {
   const [origenes, setOrigenes] = useState([]);
   const [referencias, setReferencias] = useState([]);
   const [plataformas, setPlataformas] = useState([]);
+  const [estados, setEstados] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
+  const [actualizandoEstado, setActualizandoEstado] = useState(false);
+  const [guardandoIntervencion, setGuardandoIntervencion] = useState(false);
   const [mostrarModal, setMostrarModal] = useState(false);
   const [busqueda, setBusqueda] = useState("");
   const [error, setError] = useState("");
   const [errorCatalogos, setErrorCatalogos] = useState("");
   const [errorUsuarios, setErrorUsuarios] = useState("");
   const [formulario, setFormulario] = useState(FORMULARIO_VACIO);
+  const [mostrarDetalle, setMostrarDetalle] = useState(false);
+  const [cargandoDetalle, setCargandoDetalle] = useState(false);
+  const [casoDetalle, setCasoDetalle] = useState(null);
+  const [historialDetalle, setHistorialDetalle] = useState([]);
+  const [errorDetalle, setErrorDetalle] = useState("");
+  const [errorHistorial, setErrorHistorial] = useState("");
+  const [errorGestion, setErrorGestion] = useState("");
+  const [estadoSeleccionado, setEstadoSeleccionado] = useState("");
+  const [solucionAplicada, setSolucionAplicada] = useState("");
+  const [observacionIntervencion, setObservacionIntervencion] = useState("");
+  const [apoyosSeleccionados, setApoyosSeleccionados] = useState([]);
+  const [guardandoApoyos, setGuardandoApoyos] = useState(false);
 
   const cargarCasos = useCallback(async () => {
     setCargando(true);
@@ -215,7 +253,13 @@ function Aprovisionamiento() {
 
     async function cargarCatalogos() {
       try {
-        const [tipos, listaOrigenes, listaReferencias, listaPlataformas] =
+        const [
+          tipos,
+          listaOrigenes,
+          listaReferencias,
+          listaPlataformas,
+          listaEstados
+        ] =
           await Promise.all([
             consultarCatalogo(
               "/api/aprovisionamiento/catalogos/tipos-caso",
@@ -232,6 +276,10 @@ function Aprovisionamiento() {
             consultarCatalogo(
               "/api/aprovisionamiento/catalogos/plataformas",
               "plataformas"
+            ),
+            consultarCatalogo(
+              "/api/aprovisionamiento/catalogos/estados",
+              "estados"
             )
           ]);
 
@@ -240,6 +288,7 @@ function Aprovisionamiento() {
           setOrigenes(listaOrigenes);
           setReferencias(listaReferencias);
           setPlataformas(listaPlataformas);
+          setEstados(listaEstados);
           setErrorCatalogos("");
         }
       } catch (errorCarga) {
@@ -268,7 +317,6 @@ function Aprovisionamiento() {
         if (activo) {
           setUsuarios(datos.filter((usuario) => usuario.activo !== false));
         }
-        console.log("Usuarios:", usuarios);
       } catch (errorCarga) {
         console.error("Error cargando usuarios para Aprovisionamiento:", errorCarga);
         if (activo) {
@@ -288,6 +336,19 @@ function Aprovisionamiento() {
     () => new Map(usuarios.map((usuario) => [String(usuario.id), usuario])),
     [usuarios]
   );
+  const nombresCatalogos = useMemo(() => ({
+    tiposCaso: new Map(tiposCaso.map((tipo) => [String(tipo.id), tipo.nombre])),
+    origenes: new Map(origenes.map((origen) => [String(origen.id), origen.nombre])),
+    referencias: new Map(
+      referencias.map((referencia) => [String(referencia.id), referencia.nombre])
+    ),
+    plataformas: new Map(
+      plataformas.map((plataforma) => [String(plataforma.id), plataforma.nombre])
+    ),
+    estados: new Map(
+      estados.map((estado) => [String(estado.id), estado.nombre])
+    )
+  }), [tiposCaso, origenes, referencias, plataformas, estados]);
 
   const casosFiltrados = useMemo(() => {
     const termino = busqueda.trim().toLocaleLowerCase("es");
@@ -305,6 +366,13 @@ function Aprovisionamiento() {
       return texto.includes(termino);
     });
   }, [busqueda, casos]);
+  const casosPendientes = casos.filter((caso) => {
+    const estado =
+      caso.estado
+      || caso.estado_nombre
+      || nombresCatalogos.estados.get(String(caso.estado_id));
+    return estado !== "Finalizado";
+  }).length;
 
   function cambiarCampo(evento) {
     const { name, value } = evento.target;
@@ -403,17 +471,468 @@ function Aprovisionamiento() {
     return usuario?.nombre || `Usuario ${id}`;
   }
 
-  function mostrarUsuariosCaso(caso) {
-    const principalId = caso.usuario_principal_id
+  function nombreCatalogo(catalogo, id) {
+    if (id === undefined || id === null || id === "") return "—";
+    return catalogo.get(String(id)) || String(id);
+  }
+
+  async function abrirDetalleCaso(casoId) {
+    setMostrarDetalle(true);
+    setCargandoDetalle(true);
+    setCasoDetalle(null);
+    setHistorialDetalle([]);
+    setErrorDetalle("");
+    setErrorHistorial("");
+    setErrorGestion("");
+    setObservacionIntervencion("");
+
+    const [resultadoCaso, resultadoHistorial] = await Promise.allSettled([
+      fetch(`/api/aprovisionamiento/${casoId}`).then(async (respuesta) => {
+        if (!respuesta.ok) {
+          throw new Error(`No se pudo cargar el caso (${respuesta.status}).`);
+        }
+        return respuesta.json();
+      }),
+      fetch(`/api/aprovisionamiento/${casoId}/historial`).then(async (respuesta) => {
+        if (!respuesta.ok) {
+          throw new Error(`No se pudo cargar el historial (${respuesta.status}).`);
+        }
+        const datos = await respuesta.json();
+        if (!Array.isArray(datos)) {
+          throw new Error("La respuesta del historial no es una lista.");
+        }
+        return datos;
+      })
+    ]);
+
+    if (resultadoCaso.status === "fulfilled") {
+      setCasoDetalle(resultadoCaso.value);
+      setEstadoSeleccionado(
+        resultadoCaso.value.estado_id === undefined
+          ? ""
+          : String(resultadoCaso.value.estado_id)
+      );
+      setSolucionAplicada(resultadoCaso.value.solucion_aplicada || "");
+      const asignaciones = obtenerAsignacionesDetalle(resultadoCaso.value);
+      setApoyosSeleccionados(
+        asignaciones
+          .filter((asignacion) => !(asignacion.es_principal ?? asignacion.esPrincipal))
+          .map((asignacion) =>
+            String(asignacion.usuario_id ?? asignacion.usuarioId ?? asignacion.id)
+          )
+      );
+    } else {
+      console.error("Error cargando detalle del caso:", resultadoCaso.reason);
+      setErrorDetalle(
+        resultadoCaso.reason.message || "No se pudo cargar el detalle del caso."
+      );
+    }
+
+    if (resultadoHistorial.status === "fulfilled") {
+      setHistorialDetalle(resultadoHistorial.value);
+    } else {
+      console.error("Error cargando historial del caso:", resultadoHistorial.reason);
+      setErrorHistorial(
+        resultadoHistorial.reason.message || "No se pudo cargar el historial."
+      );
+    }
+
+    setCargandoDetalle(false);
+  }
+
+  function obtenerUsuarioSesion() {
+    try {
+      const usuario = JSON.parse(localStorage.getItem("usuario") || "null");
+      const datosSesion = [
+        usuario,
+        usuario?.usuario,
+        usuario?.perfil,
+        usuario?.user,
+        usuario?.data
+      ].filter((dato) => dato && typeof dato === "object");
+      const camposId = ["id", "usuario_id", "id_usuario", "perfil_id", "user_id"];
+
+      for (const datos of datosSesion) {
+        for (const campo of camposId) {
+          const id = normalizarIdUsuario(datos[campo]);
+          if (id) {
+            return id;
+          }
+        }
+      }
+
+      const identidadesSesion = [
+        usuario?.correo,
+        usuario?.email,
+        usuario?.username,
+        usuario?.login,
+        usuario?.nombre_usuario,
+        typeof usuario?.usuario === "string" ? usuario.usuario : null,
+        usuario?.nombre
+      ]
+        .filter((identidad) => typeof identidad === "string" && identidad.trim())
+        .map((identidad) => identidad.trim().toLocaleLowerCase("es"));
+
+      const perfilesCoincidentes = usuarios.filter((perfil) => {
+        const identidadesPerfil = [
+          perfil.correo,
+          perfil.email,
+          perfil.username,
+          perfil.login,
+          perfil.nombre_usuario,
+          perfil.nombre
+        ]
+          .filter((identidad) => typeof identidad === "string" && identidad.trim())
+          .map((identidad) => identidad.trim().toLocaleLowerCase("es"));
+
+        return identidadesSesion.some((identidad) =>
+          identidadesPerfil.includes(identidad)
+        );
+      });
+
+      if (perfilesCoincidentes.length === 1) {
+        const idPerfil = normalizarIdUsuario(perfilesCoincidentes[0].id);
+        if (idPerfil) {
+          return idPerfil;
+        }
+      }
+
+      throw new Error(
+        "No se pudo asociar la sesión con un perfil de usuario. Verifique que el login incluya un ID o una identidad que coincida de forma única con /api/perfiles."
+      );
+    } catch (errorSesion) {
+      if (errorSesion instanceof SyntaxError) {
+        throw new Error(
+          "No se pudo leer el usuario conectado. Inicie sesión nuevamente.",
+          { cause: errorSesion }
+        );
+      }
+      throw errorSesion;
+    }
+  }
+
+  async function actualizarEstadoCaso(evento) {
+    evento.preventDefault();
+    setErrorGestion("");
+
+    if (!casoDetalle?.id || !estadoSeleccionado) {
+      setErrorGestion("Seleccione un estado para actualizar el caso.");
+      return;
+    }
+    const seleccionaFinalizado = estados.some(
+      (estado) =>
+        String(estado.id) === String(estadoSeleccionado)
+        && estado.nombre === "Finalizado"
+    );
+    const solucion = solucionAplicada.trim();
+
+    if (seleccionaFinalizado && !solucion) {
+      setErrorGestion(
+        "Debe indicar la solución aplicada para finalizar el caso."
+      );
+      return;
+    }
+
+    const mismoEstado =
+      String(casoDetalle.estado_id) === String(estadoSeleccionado);
+    const mismaSolucion =
+      solucion === String(casoDetalle.solucion_aplicada || "").trim();
+    if (mismoEstado && (!seleccionaFinalizado || mismaSolucion)) {
+      setErrorGestion("El estado seleccionado ya está aplicado.");
+      return;
+    }
+
+    setActualizandoEstado(true);
+    try {
+      const usuarioId = obtenerUsuarioSesion();
+      const respuesta = await fetch(
+        `/api/aprovisionamiento/${casoDetalle.id}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            estado_id: Number(estadoSeleccionado),
+            usuario_id: usuarioId,
+            ...(seleccionaFinalizado
+              ? { solucion_aplicada: solucion }
+              : {})
+          })
+        }
+      );
+
+      if (!respuesta.ok) {
+        const respuestaError = await respuesta.json().catch(() => ({}));
+        throw new Error(
+          respuestaError.error
+            || `No se pudo actualizar el estado (${respuesta.status}).`
+        );
+      }
+
+      await Promise.all([
+        abrirDetalleCaso(casoDetalle.id),
+        cargarCasos()
+      ]);
+    } catch (errorActualizacion) {
+      console.error("Error actualizando estado del caso:", errorActualizacion);
+      setErrorGestion(
+        errorActualizacion.message || "No se pudo actualizar el estado."
+      );
+    } finally {
+      setActualizandoEstado(false);
+    }
+  }
+
+  async function registrarIntervencion(evento) {
+    evento.preventDefault();
+    setErrorGestion("");
+
+    const observacion = observacionIntervencion.trim();
+    if (!casoDetalle?.id || !observacion) {
+      setErrorGestion("Escriba una observación para registrar la intervención.");
+      return;
+    }
+
+    setGuardandoIntervencion(true);
+    try {
+      const usuarioId = obtenerUsuarioSesion();
+      const respuesta = await fetch(
+        `/api/aprovisionamiento/${casoDetalle.id}/intervenciones`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            usuario_id: usuarioId,
+            observacion
+          })
+        }
+      );
+
+      if (!respuesta.ok) {
+        const respuestaError = await respuesta.json().catch(() => ({}));
+        throw new Error(
+          respuestaError.error
+            || `No se pudo registrar la intervención (${respuesta.status}).`
+        );
+      }
+
+      setObservacionIntervencion("");
+      await abrirDetalleCaso(casoDetalle.id);
+    } catch (errorIntervencion) {
+      console.error("Error registrando intervención del caso:", errorIntervencion);
+      setErrorGestion(
+        errorIntervencion.message || "No se pudo registrar la intervención."
+      );
+    } finally {
+      setGuardandoIntervencion(false);
+    }
+  }
+
+  function obtenerUsuarioPrincipalId(caso) {
+    const asignacionPrincipal = obtenerAsignacionesDetalle(caso).find(
+      (asignacion) => asignacion.es_principal ?? asignacion.esPrincipal
+    );
+    return asignacionPrincipal?.usuario_id
+      ?? asignacionPrincipal?.usuarioId
+      ?? caso.usuario_principal_id
+      ?? caso.agente_principal_id
+      ?? null;
+  }
+
+  function esResponsablePrincipal(caso) {
+    try {
+      const actorId = obtenerUsuarioSesion();
+      const usuarioPrincipalId = obtenerUsuarioPrincipalId(caso);
+      return usuarioPrincipalId !== null
+        && String(actorId) === String(usuarioPrincipalId);
+    } catch {
+      return false;
+    }
+  }
+
+  async function guardarApoyosCaso(evento) {
+    evento.preventDefault();
+    setErrorGestion("");
+
+    if (!casoDetalle?.id) {
+      setErrorGestion("No se pudo identificar el caso.");
+      return;
+    }
+
+    if (!esResponsablePrincipal(casoDetalle)) {
+      setErrorGestion(
+        "Solo el responsable principal del caso puede asignar usuarios de apoyo."
+      );
+      return;
+    }
+
+    const usuarioPrincipalId = obtenerUsuarioPrincipalId(casoDetalle);
+    if (apoyosSeleccionados.some(
+      (usuarioId) => String(usuarioId) === String(usuarioPrincipalId)
+    )) {
+      setErrorGestion("El responsable principal no puede asignarse también como apoyo.");
+      return;
+    }
+
+    setGuardandoApoyos(true);
+    try {
+      const usuarioId = obtenerUsuarioSesion();
+      const respuesta = await fetch(
+        `/api/aprovisionamiento/${casoDetalle.id}/apoyos`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            usuario_id: usuarioId,
+            usuarios_apoyo_ids: apoyosSeleccionados,
+            usuarios_apoyo_nombres: apoyosSeleccionados.map(
+              (id) => usuariosPorId.get(String(id))?.nombre || `Usuario ${id}`
+            )
+          })
+        }
+      );
+
+      if (!respuesta.ok) {
+        const respuestaError = await respuesta.json().catch(() => ({}));
+        throw new Error(
+          respuestaError.error
+            || `No se pudieron actualizar los apoyos (${respuesta.status}).`
+        );
+      }
+
+      await Promise.all([
+        abrirDetalleCaso(casoDetalle.id),
+        cargarCasos()
+      ]);
+    } catch (errorApoyos) {
+      console.error("Error actualizando apoyos del caso:", errorApoyos);
+      setErrorGestion(
+        errorApoyos.message || "No se pudieron actualizar los usuarios de apoyo."
+      );
+    } finally {
+      setGuardandoApoyos(false);
+    }
+  }
+
+  function cerrarDetalleCaso() {
+    setMostrarDetalle(false);
+    setCasoDetalle(null);
+    setHistorialDetalle([]);
+  }
+
+  function obtenerAsignacionesDetalle(caso) {
+    const filas = obtenerLista(caso.asignaciones);
+    if (filas.length > 0) {
+      return filas;
+    }
+
+    const principalId = caso.usuario_principal_id ?? caso.agente_principal_id;
+    const idsApoyo = obtenerIdsAsignados(caso).filter(
+      (id) => String(id) !== String(principalId)
+    );
+    return [
+      ...(principalId
+        ? [{ usuario_id: principalId, es_principal: true }]
+        : []),
+      ...idsApoyo.map((usuarioId) => ({
+        usuario_id: usuarioId,
+        es_principal: false
+      }))
+    ];
+  }
+
+  function obtenerPlataformasDetalle(caso) {
+    const ids = obtenerLista(caso.plataformas_ids);
+    if (ids.length > 0) return ids;
+    return obtenerLista(caso.plataformas).map((plataforma) =>
+      typeof plataforma === "object" ? plataforma.id : plataforma
+    );
+  }
+
+  function obtenerUsuariosTabla(caso) {
+    const asignaciones = obtenerLista(caso.asignaciones);
+    const principalAsignado = asignaciones.find(
+      (asignacion) => asignacion.es_principal ?? asignacion.esPrincipal
+    );
+    const principalId = principalAsignado?.usuario_id
+      ?? principalAsignado?.usuarioId
+      ?? caso.usuario_principal_id
       ?? caso.agente_principal_id
       ?? obtenerIdsAsignados(caso)[0];
-    const ids = obtenerIdsAsignados(caso);
-    const apoyos = ids.filter((id) => String(id) !== String(principalId));
-    const nombres = [
-      principalId ? `Principal: ${nombreUsuario(principalId)}` : null,
-      ...apoyos.map((id) => nombreUsuario(id))
-    ].filter(Boolean);
-    return nombres.length ? nombres.join(", ") : "—";
+
+    let apoyosIds;
+    if (asignaciones.length > 0) {
+      apoyosIds = asignaciones
+        .filter((asignacion) => !(asignacion.es_principal ?? asignacion.esPrincipal))
+        .map((asignacion) => asignacion.usuario_id ?? asignacion.usuarioId ?? asignacion.id);
+    } else {
+      const listaApoyos = obtenerLista(
+        caso.usuarios_apoyo_ids ?? caso.agentes_apoyo_ids
+      );
+      apoyosIds = listaApoyos.length > 0
+        ? listaApoyos
+        : obtenerIdsAsignados(caso).filter(
+          (id) => String(id) !== String(principalId)
+        );
+    }
+
+    return {
+      principal: principalId
+        ? nombreUsuario(principalId)
+        : "—",
+      apoyos: apoyosIds.length > 0
+        ? apoyosIds.map((id) => nombreUsuario(id)).join(", ")
+        : "—"
+    };
+  }
+
+  function exportarCasosExcel() {
+    try {
+      const filas = casosFiltrados.map((caso) => {
+        const usuariosCaso = obtenerUsuariosTabla(caso);
+        return {
+          Número: caso.numero_caso || `Caso ${caso.id}`,
+          "Tipo de caso":
+            caso.tipo_caso || caso.tipo_caso_nombre || caso.tipo_caso_id || "—",
+          Origen: caso.origen || caso.origen_nombre || caso.origen_id || "—",
+          Referencia: [
+            caso.referencia_tipo || caso.referencia_tipo_id || "—",
+            caso.referencia_valor
+          ].filter(Boolean).join(" · "),
+          Estado:
+            caso.estado || caso.estado_nombre || caso.estado_id || "—",
+          "Responsable principal": usuariosCaso.principal,
+          "Usuarios de apoyo": usuariosCaso.apoyos,
+          Apertura: mostrarFecha(caso.fecha_apertura),
+          Cierre: mostrarFecha(caso.fecha_cierre)
+        };
+      });
+
+      const hoja = XLSX.utils.json_to_sheet(filas);
+      hoja["!cols"] = [
+        { wch: 16 },
+        { wch: 30 },
+        { wch: 22 },
+        { wch: 28 },
+        { wch: 20 },
+        { wch: 28 },
+        { wch: 44 },
+        { wch: 22 },
+        { wch: 22 }
+      ];
+
+      const libro = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(libro, hoja, "Casos");
+      const hoy = new Date();
+      const fecha = [
+        hoy.getFullYear(),
+        String(hoy.getMonth() + 1).padStart(2, "0"),
+        String(hoy.getDate()).padStart(2, "0")
+      ].join("-");
+      XLSX.writeFile(libro, `Aprovisionamiento_${fecha}.xlsx`);
+    } catch (errorExportacion) {
+      console.error("Error exportando casos de Aprovisionamiento:", errorExportacion);
+      setError("No se pudo exportar la lista de casos a Excel.");
+    }
   }
 
   return (
@@ -445,18 +964,36 @@ function Aprovisionamiento() {
           }}
         >
           <div>
-            <strong>{casosFiltrados.length}</strong>
-            <span> casos</span>
+            <strong>{casos.length}</strong>
+            <span> casos registrados · </span>
+            <strong>{casosPendientes}</strong>
+            <span> pendientes</span>
           </div>
-          <div style={{ display: "flex", gap: 8, flex: "1 1 320px", maxWidth: 560 }}>
+          <div
+            style={{
+              display: "flex",
+              gap: 8,
+              flex: "1 1 320px",
+              maxWidth: 760,
+              flexWrap: "wrap"
+            }}
+          >
             <input
               type="search"
               aria-label="Buscar casos"
               placeholder="Buscar por número, tipo, origen o estado"
               value={busqueda}
               onChange={(evento) => setBusqueda(evento.target.value)}
-              style={estilos.campo}
+              style={{ ...estilos.campo, flex: "1 1 260px" }}
             />
+            <button
+              type="button"
+              style={estilos.botonSecundario}
+              onClick={exportarCasosExcel}
+              disabled={casosFiltrados.length === 0}
+            >
+              Exportar Excel
+            </button>
             <button
               type="button"
               style={estilos.botonSecundario}
@@ -502,15 +1039,33 @@ function Aprovisionamiento() {
                   <th style={estilos.th}>Origen</th>
                   <th style={estilos.th}>Referencia</th>
                   <th style={estilos.th}>Estado</th>
-                  <th style={estilos.th}>Usuarios asignados</th>
+                  <th style={estilos.th}>Responsable principal</th>
+                  <th style={estilos.th}>Usuarios de apoyo</th>
                   <th style={estilos.th}>Apertura</th>
+                  <th style={estilos.th}>Cierre</th>
                 </tr>
               </thead>
               <tbody>
                 {casosFiltrados.map((caso) => (
                   <tr key={caso.id}>
                     <td style={{ ...estilos.td, fontWeight: 700, whiteSpace: "nowrap" }}>
-                      {caso.numero_caso || `Caso ${caso.id}`}
+                      <button
+                        type="button"
+                        onClick={() => abrirDetalleCaso(caso.id)}
+                        style={{
+                          padding: 0,
+                          border: 0,
+                          background: "transparent",
+                          color: "#1d4ed8",
+                          font: "inherit",
+                          fontWeight: 700,
+                          textDecoration: "underline",
+                          cursor: "pointer"
+                        }}
+                        aria-label={`Ver detalle del caso ${caso.numero_caso || caso.id}`}
+                      >
+                        {caso.numero_caso || `Caso ${caso.id}`}
+                      </button>
                     </td>
                     <td style={estilos.td}>
                       {caso.tipo_caso || caso.tipo_caso_nombre || caso.tipo_caso_id || "—"}
@@ -538,11 +1093,17 @@ function Aprovisionamiento() {
                         {caso.estado || caso.estado_nombre || caso.estado_id || "—"}
                       </span>
                     </td>
+                    <td style={{ ...estilos.td, minWidth: 170 }}>
+                      {obtenerUsuariosTabla(caso).principal}
+                    </td>
                     <td style={{ ...estilos.td, minWidth: 190 }}>
-                      {mostrarUsuariosCaso(caso)}
+                      {obtenerUsuariosTabla(caso).apoyos}
                     </td>
                     <td style={{ ...estilos.td, whiteSpace: "nowrap" }}>
                       {mostrarFecha(caso.fecha_apertura)}
+                    </td>
+                    <td style={{ ...estilos.td, whiteSpace: "nowrap" }}>
+                      {mostrarFecha(caso.fecha_cierre)}
                     </td>
                   </tr>
                 ))}
@@ -551,6 +1112,455 @@ function Aprovisionamiento() {
           </div>
         )}
       </div>
+
+      {mostrarDetalle && (
+        <div
+          className="modal-overlay"
+          onMouseDown={(evento) => {
+            if (evento.target === evento.currentTarget) cerrarDetalleCaso();
+          }}
+        >
+          <section
+            className="modal-content"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="aprovisionamiento-detalle-title"
+            style={{ maxWidth: 900, width: "min(900px, 94vw)", textAlign: "left" }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                marginBottom: 18
+              }}
+            >
+              <h2 id="aprovisionamiento-detalle-title" style={{ margin: 0 }}>
+                Detalle del caso {casoDetalle?.numero_caso || ""}
+              </h2>
+              <button
+                type="button"
+                style={estilos.botonSecundario}
+                onClick={cerrarDetalleCaso}
+              >
+                Cerrar
+              </button>
+            </div>
+
+            {cargandoDetalle && <p role="status">Cargando detalle del caso...</p>}
+
+            {errorDetalle && (
+              <div
+                role="alert"
+                style={{
+                  marginBottom: 14,
+                  padding: 12,
+                  borderRadius: 8,
+                  background: "#fef2f2",
+                  color: "#991b1b"
+                }}
+              >
+                {errorDetalle}
+              </div>
+            )}
+
+            {casoDetalle && (
+              <>
+                <section style={{ ...estilos.panel, marginBottom: 16 }}>
+                  <h3 style={{ margin: "0 0 14px", color: "#1e3a5f" }}>
+                    Información general
+                  </h3>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                      gap: 14
+                    }}
+                  >
+                    <div>
+                      <strong>Número:</strong>
+                      <div>{casoDetalle.numero_caso || "—"}</div>
+                    </div>
+                    <div>
+                      <strong>Tipo:</strong>
+                      <div>
+                        {casoDetalle.tipo_caso
+                          || nombreCatalogo(nombresCatalogos.tiposCaso, casoDetalle.tipo_caso_id)}
+                      </div>
+                    </div>
+                    <div>
+                      <strong>Origen:</strong>
+                      <div>
+                        {casoDetalle.origen
+                          || nombreCatalogo(nombresCatalogos.origenes, casoDetalle.origen_id)}
+                      </div>
+                    </div>
+                    <div>
+                      <strong>Estado:</strong>
+                      <div>
+                        {casoDetalle.estado
+                          || casoDetalle.estado_nombre
+                          || nombreCatalogo(nombresCatalogos.estados, casoDetalle.estado_id)}
+                      </div>
+                    </div>
+                    <div>
+                      <strong>Referencia:</strong>
+                      <div>
+                        {casoDetalle.referencia_tipo
+                          || nombreCatalogo(
+                            nombresCatalogos.referencias,
+                            casoDetalle.referencia_tipo_id
+                          )}
+                        {casoDetalle.referencia_valor
+                          ? ` · ${casoDetalle.referencia_valor}`
+                          : ""}
+                      </div>
+                    </div>
+                    <div>
+                      <strong>Fecha de apertura:</strong>
+                      <div>{mostrarFecha(casoDetalle.fecha_apertura)}</div>
+                    </div>
+                    <div>
+                      <strong>Fecha de cierre:</strong>
+                      <div>{mostrarFecha(casoDetalle.fecha_cierre)}</div>
+                    </div>
+                    <div>
+                      <strong>Creado por:</strong>
+                      <div>
+                        {casoDetalle.creado_por
+                          ? nombreUsuario(casoDetalle.creado_por)
+                          : "—"}
+                      </div>
+                    </div>
+                    <div>
+                      <strong>Reabierto:</strong>
+                      <div>{casoDetalle.reabierto ? "Sí" : "No"}</div>
+                    </div>
+                    <div>
+                      <strong>Activo:</strong>
+                      <div>
+                        {casoDetalle.activo === undefined
+                          ? "—"
+                          : casoDetalle.activo
+                            ? "Sí"
+                            : "No"}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ marginTop: 16 }}>
+                    <strong>Observación de apertura:</strong>
+                    <p style={{ marginTop: 5, whiteSpace: "pre-wrap" }}>
+                      {casoDetalle.observacion_apertura || "—"}
+                    </p>
+                  </div>
+                  <div style={{ marginTop: 14 }}>
+                    <strong>Solución aplicada:</strong>
+                    <p style={{ marginTop: 5, whiteSpace: "pre-wrap" }}>
+                      {casoDetalle.solucion_aplicada || "—"}
+                    </p>
+                  </div>
+                </section>
+
+                <section style={{ ...estilos.panel, marginBottom: 16 }}>
+                  <h3 style={{ margin: "0 0 12px", color: "#1e3a5f" }}>
+                    Responsable y usuarios de apoyo
+                  </h3>
+                  {obtenerAsignacionesDetalle(casoDetalle).length === 0 ? (
+                    <p>No hay usuarios asignados a este caso.</p>
+                  ) : (
+                    <ul style={{ margin: 0, paddingLeft: 22 }}>
+                      {obtenerAsignacionesDetalle(casoDetalle).map((asignacion, indice) => {
+                        const usuarioId = asignacion.usuario_id
+                          ?? asignacion.usuarioId
+                          ?? asignacion.id;
+                        const esPrincipal = asignacion.es_principal
+                          ?? asignacion.esPrincipal
+                          ?? indice === 0;
+                        return (
+                          <li key={`${usuarioId}-${indice}`}>
+                            {esPrincipal ? "Responsable principal: " : "Apoyo: "}
+                            {asignacion.nombre || nombreUsuario(usuarioId)}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  <form
+                    onSubmit={guardarApoyosCaso}
+                    style={{ marginTop: 16 }}
+                  >
+                    <div style={estilos.grupoCampo}>
+                      <label htmlFor="usuarios-apoyo-detalle" style={estilos.etiqueta}>
+                        Usuarios de apoyo
+                      </label>
+                      <select
+                        id="usuarios-apoyo-detalle"
+                        multiple
+                        value={apoyosSeleccionados}
+                        onChange={(evento) => {
+                          setApoyosSeleccionados(
+                            Array.from(
+                              evento.target.selectedOptions,
+                              (opcion) => opcion.value
+                            )
+                          );
+                          setErrorGestion("");
+                        }}
+                        style={{ ...estilos.campo, minHeight: 100 }}
+                        disabled={!esResponsablePrincipal(casoDetalle) || guardandoApoyos}
+                      >
+                        {usuarios
+                          .filter(
+                            (usuario) =>
+                              String(usuario.id)
+                              !== String(obtenerUsuarioPrincipalId(casoDetalle))
+                          )
+                          .map((usuario) => (
+                            <option key={usuario.id} value={usuario.id}>
+                              {usuario.nombre || usuario.correo || `Usuario ${usuario.id}`}
+                            </option>
+                          ))}
+                      </select>
+                      <small style={{ color: "#64748b" }}>
+                        El responsable principal puede seleccionar uno o varios usuarios de apoyo.
+                        Use Ctrl (Windows) o Cmd (Mac) para elegir varios.
+                      </small>
+                    </div>
+                    {!esResponsablePrincipal(casoDetalle) && (
+                      <p style={{ marginBottom: 10, color: "#64748b", fontSize: 13 }}>
+                        Solo el responsable principal puede modificar los apoyos.
+                      </p>
+                    )}
+                    <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                      <button
+                        type="submit"
+                        style={{
+                          ...estilos.botonPrincipal,
+                          opacity: guardandoApoyos ? 0.7 : 1
+                        }}
+                        disabled={
+                          !esResponsablePrincipal(casoDetalle)
+                          || guardandoApoyos
+                          || actualizandoEstado
+                          || guardandoIntervencion
+                        }
+                      >
+                        {guardandoApoyos ? "Guardando..." : "Guardar apoyos"}
+                      </button>
+                    </div>
+                  </form>
+                </section>
+
+                <section style={{ ...estilos.panel, marginBottom: 16 }}>
+                  <h3 style={{ margin: "0 0 12px", color: "#1e3a5f" }}>
+                    Plataformas asociadas
+                  </h3>
+                  {obtenerPlataformasDetalle(casoDetalle).length === 0 ? (
+                    <p>No hay plataformas asociadas.</p>
+                  ) : (
+                    <ul style={{ margin: 0, paddingLeft: 22 }}>
+                      {obtenerPlataformasDetalle(casoDetalle).map((plataformaId) => (
+                        <li key={plataformaId}>
+                          {nombreCatalogo(nombresCatalogos.plataformas, plataformaId)}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+
+                <section style={{ ...estilos.panel, marginBottom: 16 }}>
+                  <h3 style={{ margin: "0 0 12px", color: "#1e3a5f" }}>
+                    Gestión del caso
+                  </h3>
+
+                  {errorGestion && (
+                    <div
+                      role="alert"
+                      style={{
+                        marginBottom: 12,
+                        padding: 10,
+                        borderRadius: 7,
+                        background: "#fef2f2",
+                        color: "#991b1b"
+                      }}
+                    >
+                      {errorGestion}
+                    </div>
+                  )}
+
+                  <form
+                    onSubmit={actualizarEstadoCaso}
+                    style={{ marginBottom: 18 }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "flex-end",
+                        gap: 10,
+                        flexWrap: "wrap",
+                        marginBottom: 12
+                      }}
+                    >
+                      <div style={{ ...estilos.grupoCampo, flex: "1 1 240px", marginBottom: 0 }}>
+                        <label htmlFor="estado-caso" style={estilos.etiqueta}>
+                          Estado
+                        </label>
+                        <select
+                          id="estado-caso"
+                          value={estadoSeleccionado}
+                          onChange={(evento) => {
+                            setEstadoSeleccionado(evento.target.value);
+                            setErrorGestion("");
+                          }}
+                          style={estilos.campo}
+                          required
+                        >
+                          <option value="">Seleccione un estado</option>
+                          {estados.map((estado) => (
+                            <option key={estado.id} value={estado.id}>
+                              {estado.nombre}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {estados.some(
+                      (estado) =>
+                        String(estado.id) === String(estadoSeleccionado)
+                        && estado.nombre === "Finalizado"
+                    ) && (
+                      <div style={estilos.grupoCampo}>
+                        <label htmlFor="solucion-aplicada-caso" style={estilos.etiqueta}>
+                          Solución aplicada *
+                        </label>
+                        <textarea
+                          id="solucion-aplicada-caso"
+                          value={solucionAplicada}
+                          onChange={(evento) => {
+                            setSolucionAplicada(evento.target.value);
+                            setErrorGestion("");
+                          }}
+                          style={{
+                            ...estilos.campo,
+                            minHeight: 90,
+                            resize: "vertical"
+                          }}
+                          maxLength={5000}
+                          placeholder="Describa la solución aplicada para resolver el caso..."
+                          required
+                        />
+                      </div>
+                    )}
+
+                    <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                      <button
+                        type="submit"
+                        style={{
+                          ...estilos.botonPrincipal,
+                          opacity: actualizandoEstado ? 0.7 : 1
+                        }}
+                        disabled={
+                          actualizandoEstado
+                          || guardandoIntervencion
+                          || !estadoSeleccionado
+                          || estados.length === 0
+                        }
+                      >
+                        {actualizandoEstado ? "Actualizando..." : "Actualizar estado"}
+                      </button>
+                    </div>
+                  </form>
+
+                  <form onSubmit={registrarIntervencion}>
+                    <div style={estilos.grupoCampo}>
+                      <label htmlFor="intervencion-caso" style={estilos.etiqueta}>
+                        Registrar intervención
+                      </label>
+                      <textarea
+                        id="intervencion-caso"
+                        value={observacionIntervencion}
+                        onChange={(evento) => setObservacionIntervencion(evento.target.value)}
+                        style={{
+                          ...estilos.campo,
+                          minHeight: 90,
+                          resize: "vertical"
+                        }}
+                        maxLength={5000}
+                        placeholder="Describa la gestión realizada..."
+                        required
+                      />
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                      <button
+                        type="submit"
+                        style={{
+                          ...estilos.botonPrincipal,
+                          opacity: guardandoIntervencion ? 0.7 : 1
+                        }}
+                        disabled={
+                          guardandoIntervencion
+                          || actualizandoEstado
+                          || !observacionIntervencion.trim()
+                        }
+                      >
+                        {guardandoIntervencion
+                          ? "Registrando..."
+                          : "Guardar intervención"}
+                      </button>
+                    </div>
+                  </form>
+                </section>
+
+                <section style={estilos.panel}>
+                  <h3 style={{ margin: "0 0 12px", color: "#1e3a5f" }}>
+                    Historial de movimientos
+                  </h3>
+                  {errorHistorial ? (
+                    <p role="alert" style={{ color: "#991b1b" }}>{errorHistorial}</p>
+                  ) : historialDetalle.length === 0 ? (
+                    <p>No hay movimientos registrados para este caso.</p>
+                  ) : (
+                    <div style={estilos.tablaContenedor}>
+                      <table style={{ ...estilos.tabla, minWidth: 560 }}>
+                        <thead>
+                          <tr>
+                            <th style={estilos.th}>Fecha</th>
+                            <th style={estilos.th}>Usuario</th>
+                            <th style={estilos.th}>Acción</th>
+                            <th style={estilos.th}>Detalle</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {historialDetalle.map((movimiento) => (
+                            <tr key={movimiento.id}>
+                              <td style={{ ...estilos.td, whiteSpace: "nowrap" }}>
+                                {mostrarFecha(movimiento.fecha)}
+                              </td>
+                              <td style={estilos.td}>
+                                {movimiento.usuario_id
+                                  ? nombreUsuario(movimiento.usuario_id)
+                                  : "—"}
+                              </td>
+                              <td style={estilos.td}>
+                                {movimiento.accion || "—"}
+                              </td>
+                              <td style={{ ...estilos.td, whiteSpace: "pre-wrap" }}>
+                                {movimiento.detalle || "—"}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+              </>
+            )}
+          </section>
+        </div>
+      )}
 
       {mostrarModal && (
         <div

@@ -217,6 +217,11 @@ function Aprovisionamiento() {
   const [observacionIntervencion, setObservacionIntervencion] = useState("");
   const [apoyosSeleccionados, setApoyosSeleccionados] = useState([]);
   const [guardandoApoyos, setGuardandoApoyos] = useState(false);
+  
+  // Control de reapertura de casos finalizados.
+  const [mostrarReapertura, setMostrarReapertura] = useState(false);
+  const [justificacionReapertura, setJustificacionReapertura] = useState("");
+  const [reabriendoCaso, setReabriendoCaso] = useState(false);
 
   const cargarCasos = useCallback(async () => {
     setCargando(true);
@@ -813,10 +818,106 @@ function Aprovisionamiento() {
     }
   }
 
+  async function reabrirCaso(evento) {
+    evento.preventDefault();
+    setErrorGestion("");
+
+    if (!casoDetalle?.id) {
+      setErrorGestion("No se pudo identificar el caso.");
+      return;
+    }
+
+    if (String(casoDetalle.estado_id) !== "4") {
+      setErrorGestion("Solo se pueden reabrir casos finalizados.");
+      return;
+    }
+
+    if (!esResponsablePrincipal(casoDetalle)) {
+      setErrorGestion(
+        "Solo el responsable principal puede reabrir este caso."
+      );
+      return;
+    }
+
+    const justificacion = justificacionReapertura.trim();
+
+    if (!justificacion) {
+      setErrorGestion(
+        "Debe indicar una justificación para reabrir el caso."
+      );
+      return;
+    }
+
+    setReabriendoCaso(true);
+
+    try {
+      const usuarioGuardado = JSON.parse(
+        localStorage.getItem("usuario") || "{}"
+      );
+
+      const token = usuarioGuardado.token;
+
+      if (!token) {
+        throw new Error(
+          "No se encontró una sesión válida. Inicie sesión nuevamente."
+        );
+      }
+
+      const respuesta = await fetch(
+        `/api/aprovisionamiento/${casoDetalle.id}/reabrir`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            justificacion
+          })
+        }
+      );
+
+      if (!respuesta.ok) {
+        const respuestaError = await respuesta.json().catch(() => ({}));
+
+        throw new Error(
+          respuestaError.error ||
+          `No se pudo reabrir el caso (${respuesta.status}).`
+        );
+      }
+
+      setMostrarReapertura(false);
+      setJustificacionReapertura("");
+
+      await Promise.all([
+        abrirDetalleCaso(casoDetalle.id),
+        cargarCasos()
+      ]);
+
+    } catch (errorReapertura) {
+      console.error("Error reabriendo caso:", errorReapertura);
+
+      setErrorGestion(
+        errorReapertura.message || "No se pudo reabrir el caso."
+      );
+    } finally {
+      setReabriendoCaso(false);
+    }
+  }
+
   function cerrarDetalleCaso() {
     setMostrarDetalle(false);
     setCasoDetalle(null);
     setHistorialDetalle([]);
+
+    // Limpiar el formulario de reapertura.
+    setMostrarReapertura(false);
+    setJustificacionReapertura("");
+
+    // Limpiar mensajes anteriores.
+    setErrorGestion("");
+    setErrorDetalle("");
+    setErrorHistorial("");
   }
 
   function obtenerAsignacionesDetalle(caso) {
@@ -1308,7 +1409,11 @@ function Aprovisionamiento() {
                           setErrorGestion("");
                         }}
                         style={{ ...estilos.campo, minHeight: 100 }}
-                        disabled={!esResponsablePrincipal(casoDetalle) || guardandoApoyos}
+                        disabled={
+                          String(casoDetalle.estado_id) === "4"
+                          || !esResponsablePrincipal(casoDetalle)
+                          || guardandoApoyos
+                        }
                       >
                         {usuarios
                           .filter(
@@ -1340,7 +1445,8 @@ function Aprovisionamiento() {
                           opacity: guardandoApoyos ? 0.7 : 1
                         }}
                         disabled={
-                          !esResponsablePrincipal(casoDetalle)
+                          String(casoDetalle.estado_id) === "4"
+                          || !esResponsablePrincipal(casoDetalle)
                           || guardandoApoyos
                           || actualizandoEstado
                           || guardandoIntervencion
@@ -1389,128 +1495,248 @@ function Aprovisionamiento() {
                     </div>
                   )}
 
-                  <form
-                    onSubmit={actualizarEstadoCaso}
-                    style={{ marginBottom: 18 }}
-                  >
+                  {String(casoDetalle.estado_id) !== "4" ? (
+                    <>
+
+                      <form
+                        onSubmit={actualizarEstadoCaso}
+                        style={{ marginBottom: 18 }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "flex-end",
+                            gap: 10,
+                            flexWrap: "wrap",
+                            marginBottom: 12
+                          }}
+                        >
+                          <div style={{ ...estilos.grupoCampo, flex: "1 1 240px", marginBottom: 0 }}>
+                            <label htmlFor="estado-caso" style={estilos.etiqueta}>
+                              Estado
+                            </label>
+                            <select
+                              id="estado-caso"
+                              value={estadoSeleccionado}
+                              onChange={(evento) => {
+                                setEstadoSeleccionado(evento.target.value);
+                                setErrorGestion("");
+                              }}
+                              style={estilos.campo}
+                              required
+                            >
+                              <option value="">Seleccione un estado</option>
+                              {estados.map((estado) => (
+                                <option key={estado.id} value={estado.id}>
+                                  {estado.nombre}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        {estados.some(
+                          (estado) =>
+                            String(estado.id) === String(estadoSeleccionado)
+                            && estado.nombre === "Finalizado"
+                        ) && (
+                          <div style={estilos.grupoCampo}>
+                            <label htmlFor="solucion-aplicada-caso" style={estilos.etiqueta}>
+                              Solución aplicada *
+                            </label>
+                            <textarea
+                              id="solucion-aplicada-caso"
+                              value={solucionAplicada}
+                              onChange={(evento) => {
+                                setSolucionAplicada(evento.target.value);
+                                setErrorGestion("");
+                              }}
+                              style={{
+                                ...estilos.campo,
+                                minHeight: 90,
+                                resize: "vertical"
+                              }}
+                              maxLength={5000}
+                              placeholder="Describa la solución aplicada para resolver el caso..."
+                              required
+                            />
+                          </div>
+                        )}
+
+                        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                          <button
+                            type="submit"
+                            style={{
+                              ...estilos.botonPrincipal,
+                              opacity: actualizandoEstado ? 0.7 : 1
+                            }}
+                            disabled={
+                              actualizandoEstado
+                              || guardandoIntervencion
+                              || !estadoSeleccionado
+                              || estados.length === 0
+                            }
+                          >
+                            {actualizandoEstado ? "Actualizando..." : "Actualizar estado"}
+                          </button>
+                        </div>
+                      </form>
+
+                      <form onSubmit={registrarIntervencion}>
+                        <div style={estilos.grupoCampo}>
+                          <label htmlFor="intervencion-caso" style={estilos.etiqueta}>
+                            Registrar intervención
+                          </label>
+                          <textarea
+                            id="intervencion-caso"
+                            value={observacionIntervencion}
+                            onChange={(evento) => setObservacionIntervencion(evento.target.value)}
+                            style={{
+                              ...estilos.campo,
+                              minHeight: 90,
+                              resize: "vertical"
+                            }}
+                            maxLength={5000}
+                            placeholder="Describa la gestión realizada..."
+                            required
+                          />
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                          <button
+                            type="submit"
+                            style={{
+                              ...estilos.botonPrincipal,
+                              opacity: guardandoIntervencion ? 0.7 : 1
+                            }}
+                            disabled={
+                              guardandoIntervencion
+                              || actualizandoEstado
+                              || !observacionIntervencion.trim()
+                            }
+                          >
+                            {guardandoIntervencion
+                              ? "Registrando..."
+                              : "Guardar intervención"}
+                          </button>
+                        </div>
+                      </form>
+
+                    </>
+
+                  ) : (
+
+                  <div>
                     <div
                       style={{
-                        display: "flex",
-                        alignItems: "flex-end",
-                        gap: 10,
-                        flexWrap: "wrap",
-                        marginBottom: 12
+                        padding: 16,
+                        borderRadius: 10,
+                        background: "#f1f5f9",
+                        border: "1px solid #cbd5e1",
+                        marginBottom: 16
                       }}
                     >
-                      <div style={{ ...estilos.grupoCampo, flex: "1 1 240px", marginBottom: 0 }}>
-                        <label htmlFor="estado-caso" style={estilos.etiqueta}>
-                          Estado
-                        </label>
-                        <select
-                          id="estado-caso"
-                          value={estadoSeleccionado}
-                          onChange={(evento) => {
-                            setEstadoSeleccionado(evento.target.value);
-                            setErrorGestion("");
-                          }}
-                          style={estilos.campo}
-                          required
-                        >
-                          <option value="">Seleccione un estado</option>
-                          {estados.map((estado) => (
-                            <option key={estado.id} value={estado.id}>
-                              {estado.nombre}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                      <strong style={{ color: "#334155" }}>
+                        Caso finalizado
+                      </strong>
+
+                      <p style={{ margin: "8px 0 0", color: "#475569" }}>
+                        Este caso se encuentra cerrado. No se permiten cambios de estado,
+                        intervenciones ni modificaciones de usuarios de apoyo hasta que
+                        sea reabierto.
+                      </p>
                     </div>
 
-                    {estados.some(
-                      (estado) =>
-                        String(estado.id) === String(estadoSeleccionado)
-                        && estado.nombre === "Finalizado"
-                    ) && (
-                      <div style={estilos.grupoCampo}>
-                        <label htmlFor="solucion-aplicada-caso" style={estilos.etiqueta}>
-                          Solución aplicada *
-                        </label>
-                        <textarea
-                          id="solucion-aplicada-caso"
-                          value={solucionAplicada}
-                          onChange={(evento) => {
-                            setSolucionAplicada(evento.target.value);
-                            setErrorGestion("");
-                          }}
-                          style={{
-                            ...estilos.campo,
-                            minHeight: 90,
-                            resize: "vertical"
-                          }}
-                          maxLength={5000}
-                          placeholder="Describa la solución aplicada para resolver el caso..."
-                          required
-                        />
-                      </div>
+                    {esResponsablePrincipal(casoDetalle) ? (
+                      <>
+                        {!mostrarReapertura ? (
+                          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                            <button
+                              type="button"
+                              style={estilos.botonPrincipal}
+                              onClick={() => {
+                                setMostrarReapertura(true);
+                                setErrorGestion("");
+                              }}
+                            >
+                              Reabrir caso
+                            </button>
+                          </div>
+                        ) : (
+                          <form onSubmit={reabrirCaso}>
+                            <div style={estilos.grupoCampo}>
+                              <label
+                                htmlFor="justificacion-reapertura"
+                                style={estilos.etiqueta}
+                              >
+                                Justificación de reapertura *
+                              </label>
+
+                              <textarea
+                                id="justificacion-reapertura"
+                                value={justificacionReapertura}
+                                onChange={(evento) =>
+                                  setJustificacionReapertura(evento.target.value)
+                                }
+                                style={{
+                                  ...estilos.campo,
+                                  minHeight: 110,
+                                  resize: "vertical"
+                                }}
+                                maxLength={5000}
+                                placeholder="Explique por qué es necesario reabrir el caso..."
+                                required
+                              />
+                            </div>
+
+                            <div
+                              style={{
+                                display: "flex",
+                                justifyContent: "flex-end",
+                                gap: 10
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMostrarReapertura(false);
+                                  setJustificacionReapertura("");
+                                  setErrorGestion("");
+                                }}
+                                disabled={reabriendoCaso}
+                                style={{
+                                  padding: "10px 18px",
+                                  borderRadius: 8,
+                                  border: "1px solid #cbd5e1",
+                                  background: "#ffffff",
+                                  cursor: "pointer"
+                                }}
+                              >
+                                Cancelar
+                              </button>
+
+                              <button
+                                type="submit"
+                                style={estilos.botonPrincipal}
+                                disabled={
+                                  reabriendoCaso
+                                  || !justificacionReapertura.trim()
+                                }
+                              >
+                                {reabriendoCaso
+                                  ? "Reabriendo..."
+                                  : "Confirmar reapertura"}
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                      </>
+                    ) : (
+                      <p style={{ color: "#64748b", fontSize: 14 }}>
+                        Únicamente el responsable principal puede reabrir este caso.
+                      </p>
                     )}
-
-                    <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                      <button
-                        type="submit"
-                        style={{
-                          ...estilos.botonPrincipal,
-                          opacity: actualizandoEstado ? 0.7 : 1
-                        }}
-                        disabled={
-                          actualizandoEstado
-                          || guardandoIntervencion
-                          || !estadoSeleccionado
-                          || estados.length === 0
-                        }
-                      >
-                        {actualizandoEstado ? "Actualizando..." : "Actualizar estado"}
-                      </button>
-                    </div>
-                  </form>
-
-                  <form onSubmit={registrarIntervencion}>
-                    <div style={estilos.grupoCampo}>
-                      <label htmlFor="intervencion-caso" style={estilos.etiqueta}>
-                        Registrar intervención
-                      </label>
-                      <textarea
-                        id="intervencion-caso"
-                        value={observacionIntervencion}
-                        onChange={(evento) => setObservacionIntervencion(evento.target.value)}
-                        style={{
-                          ...estilos.campo,
-                          minHeight: 90,
-                          resize: "vertical"
-                        }}
-                        maxLength={5000}
-                        placeholder="Describa la gestión realizada..."
-                        required
-                      />
-                    </div>
-                    <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                      <button
-                        type="submit"
-                        style={{
-                          ...estilos.botonPrincipal,
-                          opacity: guardandoIntervencion ? 0.7 : 1
-                        }}
-                        disabled={
-                          guardandoIntervencion
-                          || actualizandoEstado
-                          || !observacionIntervencion.trim()
-                        }
-                      >
-                        {guardandoIntervencion
-                          ? "Registrando..."
-                          : "Guardar intervención"}
-                      </button>
-                    </div>
-                  </form>
+                  </div>
+                )}
                 </section>
 
                 <section style={estilos.panel}>

@@ -287,6 +287,276 @@ function SelectorPlataformas({
   );
 }
 
+function SelectorUsuarios({
+  titulo,
+  idPrefix,
+  usuarios,
+  seleccionadas,
+  busqueda,
+  onBusquedaChange,
+  onToggle,
+  onRemove,
+  multiple = false,
+  required = false,
+  disabled = false
+}) {
+  const idsSeleccionados = [...new Set(seleccionadas.map(String))];
+  const usuariosPorId = new Map(
+    usuarios.map((usuario) => [String(usuario.id), usuario])
+  );
+  const termino = busqueda.trim().toLocaleLowerCase("es");
+  const idsDisponibles = new Set();
+  const resultados = usuarios
+    .filter((usuario) => {
+      const id = String(usuario.id);
+      if (idsDisponibles.has(id)) return false;
+      idsDisponibles.add(id);
+      return String(usuario.nombre || "")
+        .toLocaleLowerCase("es")
+        .includes(termino);
+    })
+    .sort((a, b) =>
+      String(a.nombre || a.correo || `Usuario ${a.id}`).localeCompare(
+        String(b.nombre || b.correo || `Usuario ${b.id}`),
+        "es",
+        { sensitivity: "base" }
+      )
+    );
+
+  return (
+    <div style={estilos.grupoCampo}>
+      <div style={estilos.etiqueta}>{titulo}</div>
+      <div
+        role="group"
+        aria-label={`${titulo} seleccionados`}
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 7,
+          minHeight: 38,
+          marginBottom: 10
+        }}
+      >
+        {idsSeleccionados.length === 0 ? (
+          <span style={{ color: "#64748b", fontSize: 13 }}>
+            {multiple
+              ? "No hay usuarios de apoyo seleccionados."
+              : "No hay responsable principal seleccionado."}
+          </span>
+        ) : (
+          idsSeleccionados.map((id) => {
+            const nombre = usuariosPorId.get(id)?.nombre
+              || usuariosPorId.get(id)?.correo
+              || `Usuario ${id}`;
+            return (
+              <span
+                key={id}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  maxWidth: "100%",
+                  padding: "4px 7px 4px 10px",
+                  border: "1px solid #bfdbfe",
+                  borderRadius: 999,
+                  background: "#eff6ff",
+                  color: "#1e3a5f",
+                  fontSize: 13
+                }}
+              >
+                <span style={{ overflowWrap: "anywhere" }}>{nombre}</span>
+                <button
+                  type="button"
+                  aria-label={
+                    multiple
+                      ? `Quitar a ${nombre} de usuarios de apoyo`
+                      : `Quitar a ${nombre} como responsable principal`
+                  }
+                  onClick={() => onRemove(id)}
+                  disabled={disabled}
+                  style={{
+                    padding: "0 2px",
+                    border: 0,
+                    background: "transparent",
+                    color: "#1e3a5f",
+                    font: "inherit",
+                    fontSize: 18,
+                    lineHeight: 1,
+                    cursor: disabled ? "not-allowed" : "pointer"
+                  }}
+                >
+                  ×
+                </button>
+              </span>
+            );
+          })
+        )}
+      </div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: 8,
+          marginBottom: 8
+        }}
+      >
+        <label
+          htmlFor={`${idPrefix}-busqueda`}
+          style={{ ...estilos.etiqueta, margin: 0 }}
+        >
+          Buscar por nombre
+        </label>
+        <span
+          role="status"
+          aria-live="polite"
+          style={{ color: "#64748b", fontSize: 13 }}
+        >
+          {multiple
+            ? `${idsSeleccionados.length} seleccionados`
+            : idsSeleccionados.length === 1
+              ? "1 responsable seleccionado"
+              : "Sin responsable seleccionado"}
+        </span>
+      </div>
+      <input
+        id={`${idPrefix}-busqueda`}
+        type="search"
+        value={busqueda}
+        onChange={(evento) => onBusquedaChange(evento.target.value)}
+        placeholder="Escriba un nombre..."
+        style={estilos.campo}
+        disabled={disabled}
+      />
+      <ul
+        role={multiple ? "group" : "radiogroup"}
+        aria-label={`${titulo} disponibles`}
+        aria-required={required ? "true" : undefined}
+        style={{
+          maxHeight: 180,
+          overflowY: "auto",
+          margin: "8px 0 0",
+          padding: 0,
+          border: "1px solid #cbd5e1",
+          borderRadius: 8,
+          listStyle: "none"
+        }}
+      >
+        {resultados.length > 0 ? (
+          resultados.map((usuario) => {
+            const id = String(usuario.id);
+            const nombre = usuario.nombre
+              || usuario.correo
+              || `Usuario ${usuario.id}`;
+            const seleccionado = idsSeleccionados.includes(id);
+            return (
+              <li key={id}>
+                <label
+                  htmlFor={`${idPrefix}-usuario-${id}`}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    padding: "8px 10px",
+                    borderBottom: "1px solid #e2e8f0",
+                    background: seleccionado ? "#eff6ff" : "#fff",
+                    cursor: disabled ? "not-allowed" : "pointer"
+                  }}
+                >
+                  <input
+                    id={`${idPrefix}-usuario-${id}`}
+                    type={multiple ? "checkbox" : "radio"}
+                    name={`${idPrefix}-seleccion`}
+                    checked={seleccionado}
+                    onChange={() => onToggle(id)}
+                    disabled={disabled}
+                  />
+                  <span style={{ overflowWrap: "anywhere" }}>{nombre}</span>
+                </label>
+              </li>
+            );
+          })
+        ) : (
+          <li style={{ padding: 10, color: "#64748b", fontSize: 13 }}>
+            {usuarios.length === 0
+              ? "No hay usuarios activos disponibles."
+              : "No hay usuarios que coincidan con la búsqueda."}
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
+function clasificarMovimiento(movimiento) {
+  const normalizar = (valor) =>
+    String(valor || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLocaleLowerCase("es");
+  const accion = normalizar(movimiento.accion);
+  const detalle = normalizar(movimiento.detalle);
+  const cambioAFinalizado =
+    accion.includes("cambio de estado")
+    && /\bfinalizad[oa]\b/.test(detalle)
+    && /(?:\ba\b|\bhacia\b|estado).{0,40}\bfinalizad[oa]\b/.test(detalle);
+
+  if (accion.includes("reapertura") || accion.includes("reabrir")) {
+    return { nombre: "Reapertura", color: "#0f766e", fondo: "#f0fdfa" };
+  }
+  if (cambioAFinalizado || accion.includes("finalizacion")) {
+    return { nombre: "Finalización", color: "#b91c1c", fondo: "#fef2f2" };
+  }
+  if (accion.includes("creacion")) {
+    return { nombre: "Creación", color: "#1d4ed8", fondo: "#eff6ff" };
+  }
+  if (accion.includes("apoyo")) {
+    return { nombre: "Asignación de apoyo", color: "#6d28d9", fondo: "#f5f3ff" };
+  }
+  if (accion.includes("intervencion")) {
+    return { nombre: "Intervención", color: "#15803d", fondo: "#f0fdf4" };
+  }
+  if (accion.includes("plataforma")) {
+    return {
+      nombre: "Actualización de plataformas",
+      color: "#4338ca",
+      fondo: "#eef2ff"
+    };
+  }
+  if (accion.includes("estado") || accion.includes("cambio")) {
+    return { nombre: "Cambio de estado", color: "#c2410c", fondo: "#fff7ed" };
+  }
+  return { nombre: "Otra acción", color: "#475569", fondo: "#f1f5f9" };
+}
+
+function compararMovimientos(a, b) {
+  const fechaA = a.fecha ? new Date(a.fecha).getTime() : Number.NaN;
+  const fechaB = b.fecha ? new Date(b.fecha).getTime() : Number.NaN;
+  const fechaValidaA = Number.isFinite(fechaA);
+  const fechaValidaB = Number.isFinite(fechaB);
+
+  if (fechaValidaA && fechaValidaB && fechaA !== fechaB) {
+    return fechaA - fechaB;
+  }
+  if (fechaValidaA !== fechaValidaB) return fechaValidaA ? -1 : 1;
+
+  const idA = String(a.id ?? "");
+  const idB = String(b.id ?? "");
+  const idNumericoA = Number(idA);
+  const idNumericoB = Number(idB);
+  if (
+    idA
+    && idB
+    && Number.isFinite(idNumericoA)
+    && Number.isFinite(idNumericoB)
+  ) {
+    return idNumericoA - idNumericoB;
+  }
+  return idA.localeCompare(idB, "es", { numeric: true });
+}
+
 function mostrarFecha(fecha) {
   if (!fecha) return "—";
   const valor = new Date(fecha);
@@ -379,6 +649,8 @@ function Aprovisionamiento() {
   const [error, setError] = useState("");
   const [errorCatalogos, setErrorCatalogos] = useState("");
   const [errorUsuarios, setErrorUsuarios] = useState("");
+  const [busquedaResponsableCreacion, setBusquedaResponsableCreacion] = useState("");
+  const [busquedaApoyosCreacion, setBusquedaApoyosCreacion] = useState("");
   const [formulario, setFormulario] = useState(FORMULARIO_VACIO);
   const [mostrarDetalle, setMostrarDetalle] = useState(false);
   const [cargandoDetalle, setCargandoDetalle] = useState(false);
@@ -521,31 +793,26 @@ function Aprovisionamiento() {
     () => new Map(usuarios.map((usuario) => [String(usuario.id), usuario])),
     [usuarios]
   );
+  const usuariosActivosUnicos = [...new Map(
+    usuarios
+      .filter((usuario) => usuario.id !== undefined && usuario.id !== null && usuario.id !== "")
+      .map((usuario) => [String(usuario.id), usuario])
+  ).values()].sort((a, b) =>
+    String(a.nombre || a.correo || `Usuario ${a.id}`).localeCompare(
+      String(b.nombre || b.correo || `Usuario ${b.id}`),
+      "es",
+      { sensitivity: "base" }
+    )
+  );
   const usuarioPrincipalIdCaso = casoDetalle
     ? obtenerUsuarioPrincipalId(casoDetalle)
     : null;
-  const idsIncluidosApoyo = new Set();
-  const usuariosApoyoDisponibles = usuarios
-    .filter((usuario) => {
-      const id = String(usuario.id);
-      if (
-        !id
-        || id === "undefined"
-        || id === String(usuarioPrincipalIdCaso)
-        || idsIncluidosApoyo.has(id)
-      ) {
-        return false;
-      }
-      idsIncluidosApoyo.add(id);
-      return true;
-    })
-    .sort((a, b) =>
-      String(a.nombre || a.correo || `Usuario ${a.id}`).localeCompare(
-        String(b.nombre || b.correo || `Usuario ${b.id}`),
-        "es",
-        { sensitivity: "base" }
-      )
-    );
+  const usuariosApoyoDisponibles = usuariosActivosUnicos.filter(
+    (usuario) => String(usuario.id) !== String(usuarioPrincipalIdCaso)
+  );
+  const usuariosApoyoCreacion = usuariosActivosUnicos.filter(
+    (usuario) => String(usuario.id) !== formulario.usuario_principal_id
+  );
   const nombresCatalogos = useMemo(() => ({
     tiposCaso: new Map(tiposCaso.map((tipo) => [String(tipo.id), tipo.nombre])),
     origenes: new Map(origenes.map((origen) => [String(origen.id), origen.nombre])),
@@ -589,14 +856,6 @@ function Aprovisionamiento() {
     setFormulario((actual) => ({ ...actual, [name]: value }));
   }
 
-  function cambiarLista(evento, nombre) {
-    const seleccionados = Array.from(
-      evento.target.selectedOptions,
-      (opcion) => opcion.value
-    );
-    setFormulario((actual) => ({ ...actual, [nombre]: seleccionados }));
-  }
-
   function cambiarPlataformaFormulario(plataformaId) {
     const id = String(plataformaId);
     setFormulario((actual) => {
@@ -610,8 +869,56 @@ function Aprovisionamiento() {
     });
   }
 
+  function cambiarResponsableCreacion(usuarioId) {
+    const id = String(usuarioId);
+    setFormulario((actual) => ({
+      ...actual,
+      usuario_principal_id: id,
+      usuarios_apoyo_ids: [...new Set(actual.usuarios_apoyo_ids.map(String))]
+        .filter((apoyoId) => apoyoId !== id)
+    }));
+  }
+
+  function quitarResponsableCreacion(usuarioId) {
+    setFormulario((actual) => (
+      String(actual.usuario_principal_id) === String(usuarioId)
+        ? { ...actual, usuario_principal_id: "" }
+        : actual
+    ));
+  }
+
+  function cambiarApoyoCreacion(usuarioId) {
+    const id = String(usuarioId);
+    setFormulario((actual) => {
+      const seleccionados = [...new Set(actual.usuarios_apoyo_ids.map(String))]
+        .filter((apoyoId) => apoyoId !== String(actual.usuario_principal_id));
+      if (id === String(actual.usuario_principal_id)) {
+        return { ...actual, usuarios_apoyo_ids: seleccionados };
+      }
+      return {
+        ...actual,
+        usuarios_apoyo_ids: seleccionados.includes(id)
+          ? seleccionados.filter((apoyoId) => apoyoId !== id)
+          : [...seleccionados, id]
+      };
+    });
+  }
+
+  function quitarApoyoCreacion(usuarioId) {
+    const id = String(usuarioId);
+    setFormulario((actual) => ({
+      ...actual,
+      usuarios_apoyo_ids: [...new Set(actual.usuarios_apoyo_ids.map(String))]
+        .filter((apoyoId) =>
+          apoyoId !== id && apoyoId !== String(actual.usuario_principal_id)
+        )
+    }));
+  }
+
   function abrirModal() {
     setFormulario(FORMULARIO_VACIO);
+    setBusquedaResponsableCreacion("");
+    setBusquedaApoyosCreacion("");
     setBusquedaPlataformas("");
     setError(errorCatalogos);
     setMostrarModal(true);
@@ -621,6 +928,8 @@ function Aprovisionamiento() {
     if (guardando) return;
     setMostrarModal(false);
     setFormulario(FORMULARIO_VACIO);
+    setBusquedaResponsableCreacion("");
+    setBusquedaApoyosCreacion("");
     setBusquedaPlataformas("");
   }
 
@@ -1396,11 +1705,7 @@ function Aprovisionamiento() {
         .map(String)
     )]
     : [];
-  const usuariosApoyoFiltrados = usuariosApoyoDisponibles.filter((usuario) =>
-    String(usuario.nombre || "")
-      .toLocaleLowerCase("es")
-      .includes(busquedaApoyosDetalle.trim().toLocaleLowerCase("es"))
-  );
+  const historialOrdenado = [...historialDetalle].sort(compararMovimientos);
 
   return (
     <section style={estilos.pagina}>
@@ -1758,148 +2063,18 @@ function Aprovisionamiento() {
                       onSubmit={guardarApoyosCaso}
                       style={{ marginTop: 16 }}
                     >
-                      <div style={estilos.grupoCampo}>
-                        <div style={estilos.etiqueta}>
-                          Usuarios de apoyo
-                        </div>
-                        <div
-                          style={{
-                            display: "flex",
-                            flexWrap: "wrap",
-                            gap: 7,
-                            minHeight: 38,
-                            marginBottom: 10
-                          }}
-                          role="group"
-                          aria-label="Usuarios de apoyo seleccionados"
-                        >
-                          {Array.from(new Set(apoyosSeleccionados.map(String))).map((usuarioId) => {
-                            const nombre = nombreUsuario(usuarioId);
-                            return (
-                              <span
-                                key={usuarioId}
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  gap: 6,
-                                  maxWidth: "100%",
-                                  padding: "4px 7px 4px 10px",
-                                  border: "1px solid #bfdbfe",
-                                  borderRadius: 999,
-                                  background: "#eff6ff",
-                                  color: "#1e3a5f",
-                                  fontSize: 13
-                                }}
-                              >
-                                <span style={{ overflowWrap: "anywhere" }}>{nombre}</span>
-                                <button
-                                  type="button"
-                                  aria-label={`Quitar a ${nombre} de usuarios de apoyo`}
-                                  onClick={() => cambiarApoyoSeleccionado(usuarioId)}
-                                  disabled={guardandoApoyos}
-                                  style={{
-                                    padding: "0 2px",
-                                    border: 0,
-                                    background: "transparent",
-                                    color: "#1e3a5f",
-                                    font: "inherit",
-                                    fontSize: 18,
-                                    lineHeight: 1,
-                                    cursor: guardandoApoyos ? "not-allowed" : "pointer"
-                                  }}
-                                >
-                                  ×
-                                </button>
-                              </span>
-                            );
-                          })}
-                        </div>
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            flexWrap: "wrap",
-                            gap: 8,
-                            marginBottom: 8
-                          }}
-                        >
-                          <label
-                            htmlFor="busqueda-apoyos-detalle"
-                            style={{ ...estilos.etiqueta, margin: 0 }}
-                          >
-                            Buscar por nombre
-                          </label>
-                          <span
-                            role="status"
-                            aria-live="polite"
-                            style={{ color: "#64748b", fontSize: 13 }}
-                          >
-                            {apoyosSeleccionados.length} seleccionados
-                          </span>
-                        </div>
-                        <input
-                          id="busqueda-apoyos-detalle"
-                          type="search"
-                          value={busquedaApoyosDetalle}
-                          onChange={(evento) => setBusquedaApoyosDetalle(evento.target.value)}
-                          placeholder="Escriba un nombre..."
-                          style={estilos.campo}
-                          disabled={guardandoApoyos}
-                        />
-                        <ul
-                          aria-label="Resultados de usuarios de apoyo"
-                          style={{
-                            maxHeight: 180,
-                            overflowY: "auto",
-                            margin: "8px 0 0",
-                            padding: 0,
-                            border: "1px solid #cbd5e1",
-                            borderRadius: 8,
-                            listStyle: "none"
-                          }}
-                        >
-                          {usuariosApoyoFiltrados.length > 0 ? (
-                            usuariosApoyoFiltrados.map((usuario) => {
-                              const usuarioId = String(usuario.id);
-                              const nombre = usuario.nombre
-                                || usuario.correo
-                                || `Usuario ${usuario.id}`;
-                              const seleccionado = apoyosSeleccionados
-                                .some((id) => String(id) === usuarioId);
-                              return (
-                                <li key={usuarioId}>
-                                  <label
-                                    htmlFor={`apoyo-detalle-${usuarioId}`}
-                                    style={{
-                                      display: "flex",
-                                      alignItems: "center",
-                                      gap: 10,
-                                      padding: "8px 10px",
-                                      borderBottom: "1px solid #e2e8f0",
-                                      background: seleccionado ? "#eff6ff" : "#fff",
-                                      cursor: guardandoApoyos ? "not-allowed" : "pointer"
-                                    }}
-                                  >
-                                    <input
-                                      id={`apoyo-detalle-${usuarioId}`}
-                                      type="checkbox"
-                                      checked={seleccionado}
-                                      onChange={() => cambiarApoyoSeleccionado(usuarioId)}
-                                      disabled={guardandoApoyos}
-                                    />
-                                    <span style={{ overflowWrap: "anywhere" }}>{nombre}</span>
-                                  </label>
-                                </li>
-                              );
-                            })
-                          ) : (
-                            <li style={{ padding: 10, color: "#64748b", fontSize: 13 }}>
-                              No hay usuarios que coincidan con la búsqueda.
-                            </li>
-                          )}
-                        </ul>
-                      </div>
+                      <SelectorUsuarios
+                        titulo="Usuarios de apoyo"
+                        idPrefix="detalle-apoyos"
+                        usuarios={usuariosApoyoDisponibles}
+                        seleccionadas={apoyosSeleccionados}
+                        busqueda={busquedaApoyosDetalle}
+                        onBusquedaChange={setBusquedaApoyosDetalle}
+                        onToggle={cambiarApoyoSeleccionado}
+                        onRemove={cambiarApoyoSeleccionado}
+                        multiple
+                        disabled={guardandoApoyos}
+                      />
                       <div style={{ display: "flex", justifyContent: "flex-end" }}>
                         <button
                           type="submit"
@@ -2244,41 +2419,128 @@ function Aprovisionamiento() {
                   </h3>
                   {errorHistorial ? (
                     <p role="alert" style={{ color: "#991b1b" }}>{errorHistorial}</p>
-                  ) : historialDetalle.length === 0 ? (
+                  ) : historialOrdenado.length === 0 ? (
                     <p>No hay movimientos registrados para este caso.</p>
                   ) : (
-                    <div style={estilos.tablaContenedor}>
-                      <table style={{ ...estilos.tabla, minWidth: 560 }}>
-                        <thead>
-                          <tr>
-                            <th style={estilos.th}>Fecha</th>
-                            <th style={estilos.th}>Usuario</th>
-                            <th style={estilos.th}>Acción</th>
-                            <th style={estilos.th}>Detalle</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {historialDetalle.map((movimiento) => (
-                            <tr key={movimiento.id}>
-                              <td style={{ ...estilos.td, whiteSpace: "nowrap" }}>
-                                {mostrarFecha(movimiento.fecha)}
-                              </td>
-                              <td style={estilos.td}>
+                    <ol
+                      aria-label="Movimientos del caso en orden cronológico"
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        margin: 0,
+                        padding: 0,
+                        listStyle: "none"
+                      }}
+                    >
+                      {historialOrdenado.map((movimiento, indice) => {
+                        const tipo = clasificarMovimiento(movimiento);
+                        return (
+                          <li
+                            key={movimiento.id ?? `${movimiento.fecha}-${indice}`}
+                            style={{
+                              position: "relative",
+                              display: "grid",
+                              gridTemplateColumns: "18px minmax(0, 1fr)",
+                              gap: 12,
+                              minWidth: 0,
+                              paddingBottom: indice < historialOrdenado.length - 1 ? 16 : 0
+                            }}
+                          >
+                            {indice < historialOrdenado.length - 1 && (
+                              <span
+                                aria-hidden="true"
+                                style={{
+                                  position: "absolute",
+                                  top: 13,
+                                  bottom: -1,
+                                  left: 6,
+                                  width: 2,
+                                  background: "#cbd5e1"
+                                }}
+                              />
+                            )}
+                            <span
+                              aria-hidden="true"
+                              style={{
+                                position: "relative",
+                                zIndex: 1,
+                                width: 12,
+                                height: 12,
+                                marginTop: 4,
+                                border: `2px solid ${tipo.color}`,
+                                borderRadius: "50%",
+                                background: "#fff"
+                              }}
+                            />
+                            <article
+                              style={{
+                                minWidth: 0,
+                                padding: 12,
+                                border: "1px solid #e2e8f0",
+                                borderLeft: `3px solid ${tipo.color}`,
+                                borderRadius: 8,
+                                background: "#fff"
+                              }}
+                            >
+                              <div
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  flexWrap: "wrap",
+                                  gap: 8,
+                                  marginBottom: 8
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    padding: "3px 8px",
+                                    borderRadius: 999,
+                                    background: tipo.fondo,
+                                    color: tipo.color,
+                                    fontSize: 13,
+                                    fontWeight: 700
+                                  }}
+                                >
+                                  {tipo.nombre}
+                                </span>
+                                <time
+                                  dateTime={movimiento.fecha || undefined}
+                                  style={{ color: "#475569", fontSize: 13 }}
+                                >
+                                  {mostrarFecha(movimiento.fecha)}
+                                </time>
+                              </div>
+                              {tipo.nombre === "Finalización" && movimiento.accion && (
+                                <p style={{ margin: "0 0 6px", color: "#64748b", fontSize: 12 }}>
+                                  Acción registrada: {movimiento.accion}
+                                </p>
+                              )}
+                              <p style={{ margin: "0 0 6px", color: "#334155", fontSize: 14 }}>
+                                <strong>Usuario:</strong>{" "}
                                 {movimiento.usuario_id
                                   ? nombreUsuario(movimiento.usuario_id)
                                   : "—"}
-                              </td>
-                              <td style={estilos.td}>
-                                {movimiento.accion || "—"}
-                              </td>
-                              <td style={{ ...estilos.td, whiteSpace: "pre-wrap" }}>
+                              </p>
+                              <p
+                                style={{
+                                  margin: 0,
+                                  color: "#1f2937",
+                                  fontSize: 14,
+                                  lineHeight: 1.5,
+                                  whiteSpace: "pre-wrap",
+                                  overflowWrap: "anywhere"
+                                }}
+                              >
                                 {movimiento.detalle || "—"}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                              </p>
+                            </article>
+                          </li>
+                        );
+                      })}
+                    </ol>
                   )}
                 </section>
               </>
@@ -2355,147 +2617,161 @@ function Aprovisionamiento() {
             )}
 
             <form onSubmit={crearCaso}>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
-                  gap: "0 16px"
-                }}
-              >
-                <div style={estilos.grupoCampo}>
-                  <label htmlFor="tipo-caso" style={estilos.etiqueta}>Tipo de caso *</label>
-                  <select
-                    id="tipo-caso"
-                    name="tipo_caso_id"
-                    value={formulario.tipo_caso_id}
-                    onChange={cambiarCampo}
-                    style={estilos.campo}
-                    required
-                  >
-                    <option value="">Seleccione un tipo</option>
-                    {tiposCaso.map((tipo) => (
-                      <option key={tipo.id} value={tipo.id}>{tipo.nombre}</option>
-                    ))}
-                  </select>
-                </div>
+              <section style={{ marginBottom: 18 }}>
+                <h3 style={{ margin: "0 0 12px", color: "#334155", fontSize: 16 }}>
+                  Información del caso
+                </h3>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
+                    gap: "0 16px"
+                  }}
+                >
+                  <div style={estilos.grupoCampo}>
+                    <label htmlFor="tipo-caso" style={estilos.etiqueta}>Tipo de caso *</label>
+                    <select
+                      id="tipo-caso"
+                      name="tipo_caso_id"
+                      value={formulario.tipo_caso_id}
+                      onChange={cambiarCampo}
+                      style={estilos.campo}
+                      required
+                    >
+                      <option value="">Seleccione un tipo</option>
+                      {tiposCaso.map((tipo) => (
+                        <option key={tipo.id} value={tipo.id}>{tipo.nombre}</option>
+                      ))}
+                    </select>
+                  </div>
 
-                <div style={estilos.grupoCampo}>
-                  <label htmlFor="origen-caso" style={estilos.etiqueta}>Origen *</label>
-                  <select
-                    id="origen-caso"
-                    name="origen_id"
-                    value={formulario.origen_id}
-                    onChange={cambiarCampo}
-                    style={estilos.campo}
-                    required
-                  >
-                    <option value="">Seleccione un origen</option>
-                    {origenes.map((origen) => (
-                      <option key={origen.id} value={origen.id}>{origen.nombre}</option>
-                    ))}
-                  </select>
-                </div>
+                  <div style={estilos.grupoCampo}>
+                    <label htmlFor="origen-caso" style={estilos.etiqueta}>Origen *</label>
+                    <select
+                      id="origen-caso"
+                      name="origen_id"
+                      value={formulario.origen_id}
+                      onChange={cambiarCampo}
+                      style={estilos.campo}
+                      required
+                    >
+                      <option value="">Seleccione un origen</option>
+                      {origenes.map((origen) => (
+                        <option key={origen.id} value={origen.id}>{origen.nombre}</option>
+                      ))}
+                    </select>
+                  </div>
 
-                <div style={estilos.grupoCampo}>
-                  <label htmlFor="referencia-tipo" style={estilos.etiqueta}>Tipo de referencia</label>
-                  <select
-                    id="referencia-tipo"
-                    name="referencia_tipo_id"
-                    value={formulario.referencia_tipo_id}
-                    onChange={cambiarCampo}
-                    style={estilos.campo}
-                  >
-                    <option value="">Sin referencia</option>
-                    {referencias.map((referencia) => (
-                      <option key={referencia.id} value={referencia.id}>
-                        {referencia.nombre}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div style={estilos.grupoCampo}>
-                  <label htmlFor="referencia-valor" style={estilos.etiqueta}>Número o valor de referencia</label>
-                  <input
-                    id="referencia-valor"
-                    name="referencia_valor"
-                    value={formulario.referencia_valor}
-                    onChange={cambiarCampo}
-                    style={estilos.campo}
-                    maxLength={150}
-                  />
-                </div>
-
-                <div style={estilos.grupoCampo}>
-                  <label htmlFor="usuario-principal" style={estilos.etiqueta}>Usuario principal *</label>
-                  <select
-                    id="usuario-principal"
-                    name="usuario_principal_id"
-                    value={formulario.usuario_principal_id}
-                    onChange={cambiarCampo}
-                    style={estilos.campo}
-                    required
-                    disabled={usuarios.length === 0}
-                  >
-                    <option value="">
-                      {usuarios.length ? "Seleccione un usuario" : "Usuarios no disponibles"}
-                    </option>
-                    {usuarios.map((usuario) => (
-                      <option key={usuario.id} value={usuario.id}>
-                        {usuario.nombre || usuario.correo || `Usuario ${usuario.id}`}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div style={estilos.grupoCampo}>
-                  <label htmlFor="usuarios-apoyo" style={estilos.etiqueta}>Usuarios de apoyo</label>
-                  <select
-                    id="usuarios-apoyo"
-                    multiple
-                    value={formulario.usuarios_apoyo_ids}
-                    onChange={(evento) => cambiarLista(evento, "usuarios_apoyo_ids")}
-                    style={{ ...estilos.campo, minHeight: 88 }}
-                    disabled={usuarios.length === 0}
-                  >
-                    {usuarios
-                      .filter((usuario) => String(usuario.id) !== formulario.usuario_principal_id)
-                      .map((usuario) => (
-                        <option key={usuario.id} value={usuario.id}>
-                          {usuario.nombre || usuario.correo || `Usuario ${usuario.id}`}
+                  <div style={estilos.grupoCampo}>
+                    <label htmlFor="referencia-tipo" style={estilos.etiqueta}>Tipo de referencia</label>
+                    <select
+                      id="referencia-tipo"
+                      name="referencia_tipo_id"
+                      value={formulario.referencia_tipo_id}
+                      onChange={cambiarCampo}
+                      style={estilos.campo}
+                    >
+                      <option value="">Sin referencia</option>
+                      {referencias.map((referencia) => (
+                        <option key={referencia.id} value={referencia.id}>
+                          {referencia.nombre}
                         </option>
                       ))}
-                  </select>
-                  <small style={{ color: "#64748b" }}>
-                    Mantenga Ctrl (Windows) o Cmd (Mac) para elegir varios.
-                  </small>
+                    </select>
+                  </div>
+
+                  <div style={estilos.grupoCampo}>
+                    <label htmlFor="referencia-valor" style={estilos.etiqueta}>
+                      Número o valor de referencia
+                    </label>
+                    <input
+                      id="referencia-valor"
+                      name="referencia_valor"
+                      value={formulario.referencia_valor}
+                      onChange={cambiarCampo}
+                      style={estilos.campo}
+                      maxLength={150}
+                    />
+                  </div>
                 </div>
-              </div>
+              </section>
 
-              <div style={estilos.grupoCampo}>
-                <label htmlFor="observacion-apertura" style={estilos.etiqueta}>
-                  Observación de apertura *
-                </label>
-                <textarea
-                  id="observacion-apertura"
-                  name="observacion_apertura"
-                  value={formulario.observacion_apertura}
-                  onChange={cambiarCampo}
-                  style={{ ...estilos.campo, minHeight: 100, resize: "vertical" }}
-                  maxLength={5000}
-                  required
+              <section style={{ marginBottom: 18 }}>
+                <h3 style={{ margin: "0 0 12px", color: "#334155", fontSize: 16 }}>
+                  Equipo asignado
+                </h3>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+                    gap: "0 16px"
+                  }}
+                >
+                  <SelectorUsuarios
+                    titulo="Usuario principal *"
+                    idPrefix="crear-responsable"
+                    usuarios={usuariosActivosUnicos}
+                    seleccionadas={
+                      formulario.usuario_principal_id
+                        ? [formulario.usuario_principal_id]
+                        : []
+                    }
+                    busqueda={busquedaResponsableCreacion}
+                    onBusquedaChange={setBusquedaResponsableCreacion}
+                    onToggle={cambiarResponsableCreacion}
+                    onRemove={quitarResponsableCreacion}
+                    required
+                    disabled={usuarios.length === 0}
+                  />
+                  <SelectorUsuarios
+                    titulo="Usuarios de apoyo"
+                    idPrefix="crear-apoyos"
+                    usuarios={usuariosApoyoCreacion}
+                    seleccionadas={formulario.usuarios_apoyo_ids}
+                    busqueda={busquedaApoyosCreacion}
+                    onBusquedaChange={setBusquedaApoyosCreacion}
+                    onToggle={cambiarApoyoCreacion}
+                    onRemove={quitarApoyoCreacion}
+                    multiple
+                    disabled={usuarios.length === 0}
+                  />
+                </div>
+              </section>
+
+              <section style={{ marginBottom: 18 }}>
+                <h3 style={{ margin: "0 0 12px", color: "#334155", fontSize: 16 }}>
+                  Plataformas asociadas
+                </h3>
+                <SelectorPlataformas
+                  titulo="Buscar y seleccionar plataformas"
+                  idPrefix="crear-plataformas"
+                  plataformas={plataformas}
+                  seleccionadas={formulario.plataformas_ids}
+                  busqueda={busquedaPlataformas}
+                  onBusquedaChange={setBusquedaPlataformas}
+                  onToggle={cambiarPlataformaFormulario}
                 />
-              </div>
+              </section>
 
-              <SelectorPlataformas
-                titulo="Plataformas relacionadas"
-                idPrefix="crear-plataformas"
-                plataformas={plataformas}
-                seleccionadas={formulario.plataformas_ids}
-                busqueda={busquedaPlataformas}
-                onBusquedaChange={setBusquedaPlataformas}
-                onToggle={cambiarPlataformaFormulario}
-              />
+              <section style={{ marginBottom: 18 }}>
+                <h3 style={{ margin: "0 0 12px", color: "#334155", fontSize: 16 }}>
+                  Observación de apertura
+                </h3>
+                <div style={estilos.grupoCampo}>
+                  <label htmlFor="observacion-apertura" style={estilos.etiqueta}>
+                    Observación de apertura *
+                  </label>
+                  <textarea
+                    id="observacion-apertura"
+                    name="observacion_apertura"
+                    value={formulario.observacion_apertura}
+                    onChange={cambiarCampo}
+                    style={{ ...estilos.campo, minHeight: 100, resize: "vertical" }}
+                    maxLength={5000}
+                    required
+                  />
+                </div>
+              </section>
 
               <div
                 style={{

@@ -59,6 +59,47 @@ const estilos = {
     font: "inherit",
     cursor: "pointer"
   },
+  botonDetallePrincipal: {
+    boxSizing: "border-box",
+    minHeight: 36,
+    padding: "7px 14px",
+    border: 0,
+    borderRadius: 7,
+    background: "#2563eb",
+    color: "#fff",
+    font: "inherit",
+    fontSize: 14,
+    fontWeight: 650,
+    lineHeight: 1.2,
+    cursor: "pointer"
+  },
+  botonDetalleSecundario: {
+    boxSizing: "border-box",
+    minHeight: 36,
+    padding: "7px 12px",
+    border: "1px solid #cbd5e1",
+    borderRadius: 7,
+    background: "#fff",
+    color: "#1f2937",
+    font: "inherit",
+    fontSize: 14,
+    fontWeight: 600,
+    lineHeight: 1.2,
+    cursor: "pointer"
+  },
+  chipDetalle: {
+    display: "inline-flex",
+    alignItems: "center",
+    maxWidth: "100%",
+    padding: "4px 9px",
+    border: "1px solid #cbd5e1",
+    borderRadius: 999,
+    background: "#f8fafc",
+    color: "#334155",
+    fontSize: 12,
+    lineHeight: 1.35,
+    overflowWrap: "anywhere"
+  },
   panel: {
     padding: 18,
     border: "1px solid #cbd5e1",
@@ -206,8 +247,8 @@ function SelectorPlataformas({
           alignItems: "center",
           justifyContent: "space-between",
           flexWrap: "wrap",
-          gap: 8,
-          marginBottom: 8
+          gap: 6,
+          marginBottom: 6
         }}
       >
         <label
@@ -557,6 +598,27 @@ function compararMovimientos(a, b) {
   return idA.localeCompare(idB, "es", { numeric: true });
 }
 
+function obtenerColoresEstadoDetalle(estado) {
+  const estadoNormalizado = String(estado || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("es");
+
+  if (estadoNormalizado.includes("finalizado")) {
+    return { fondo: "#dcfce7", color: "#166534" };
+  }
+  if (estadoNormalizado.includes("canalizado")) {
+    return { fondo: "#ede9fe", color: "#6d28d9" };
+  }
+  if (estadoNormalizado.includes("proceso")) {
+    return { fondo: "#ffedd5", color: "#9a3412" };
+  }
+  if (estadoNormalizado.includes("abierto")) {
+    return { fondo: "#dbeafe", color: "#1d4ed8" };
+  }
+  return { fondo: "#f1f5f9", color: "#475569" };
+}
+
 function mostrarFecha(fecha) {
   if (!fecha) return "—";
   const valor = new Date(fecha);
@@ -665,9 +727,11 @@ function Aprovisionamiento() {
   const [apoyosSeleccionados, setApoyosSeleccionados] = useState([]);
   const [busquedaApoyosDetalle, setBusquedaApoyosDetalle] = useState("");
   const [guardandoApoyos, setGuardandoApoyos] = useState(false);
+  const [editandoApoyos, setEditandoApoyos] = useState(false);
   const [plataformasDetalleSeleccionadas, setPlataformasDetalleSeleccionadas] = useState([]);
   const [busquedaPlataformas, setBusquedaPlataformas] = useState("");
   const [guardandoPlataformas, setGuardandoPlataformas] = useState(false);
+  const [editandoPlataformas, setEditandoPlataformas] = useState(false);
   const detalleSolicitudId = useRef(0);
   
   // Control de reapertura de casos finalizados.
@@ -1016,8 +1080,10 @@ function Aprovisionamiento() {
     setCargandoDetalle(true);
     setCasoDetalle(null);
     setBusquedaApoyosDetalle("");
+    setEditandoApoyos(false);
     setPlataformasDetalleSeleccionadas([]);
     setBusquedaPlataformas("");
+    setEditandoPlataformas(false);
     setHistorialDetalle([]);
     setErrorDetalle("");
     setErrorHistorial("");
@@ -1053,25 +1119,7 @@ function Aprovisionamiento() {
           : String(resultadoCaso.value.estado_id)
       );
       setSolucionAplicada(resultadoCaso.value.solucion_aplicada || "");
-      const asignaciones = obtenerAsignacionesDetalle(resultadoCaso.value);
-      const usuarioPrincipalId = obtenerUsuarioPrincipalId(resultadoCaso.value);
-      const apoyosIds = asignaciones
-        .filter((asignacion, indice) => {
-          const esPrincipal = asignacion.es_principal
-            ?? asignacion.esPrincipal
-            ?? indice === 0;
-          const usuarioId = asignacion.usuario_id
-            ?? asignacion.usuarioId
-            ?? asignacion.id;
-          return !esPrincipal
-            && usuarioId !== undefined
-            && usuarioId !== null
-            && String(usuarioId) !== String(usuarioPrincipalId);
-        })
-        .map((asignacion) =>
-          String(asignacion.usuario_id ?? asignacion.usuarioId ?? asignacion.id)
-        );
-      setApoyosSeleccionados([...new Set(apoyosIds)]);
+      setApoyosSeleccionados(obtenerApoyosAsignadosDetalle(resultadoCaso.value));
       const plataformasIds = obtenerPlataformasDetalle(resultadoCaso.value)
         .filter((id) => id !== undefined && id !== null && id !== "")
         .map(String);
@@ -1378,6 +1426,7 @@ function Aprovisionamiento() {
         );
       }
 
+      setEditandoPlataformas(false);
       await Promise.all([
         abrirDetalleCaso(casoId),
         cargarCasos()
@@ -1442,6 +1491,7 @@ function Aprovisionamiento() {
         );
       }
 
+      setEditandoApoyos(false);
       await Promise.all([
         abrirDetalleCaso(casoDetalle.id),
         cargarCasos()
@@ -1549,8 +1599,11 @@ function Aprovisionamiento() {
     setCasoDetalle(null);
     setCargandoDetalle(false);
     setBusquedaApoyosDetalle("");
+    setApoyosSeleccionados([]);
+    setEditandoApoyos(false);
     setPlataformasDetalleSeleccionadas([]);
     setBusquedaPlataformas("");
+    setEditandoPlataformas(false);
     setHistorialDetalle([]);
 
     // Limpiar el formulario de reapertura.
@@ -1584,12 +1637,75 @@ function Aprovisionamiento() {
     ];
   }
 
+  function obtenerApoyosAsignadosDetalle(caso) {
+    const usuarioPrincipalId = obtenerUsuarioPrincipalId(caso);
+    const idsIncluidos = new Set();
+
+    return obtenerAsignacionesDetalle(caso)
+      .filter((asignacion, indice) => {
+        const usuarioId = asignacion.usuario_id
+          ?? asignacion.usuarioId
+          ?? asignacion.id;
+        const esPrincipal = asignacion.es_principal
+          ?? asignacion.esPrincipal
+          ?? indice === 0;
+        if (
+          esPrincipal
+          || usuarioId === undefined
+          || usuarioId === null
+          || String(usuarioId) === String(usuarioPrincipalId)
+          || idsIncluidos.has(String(usuarioId))
+        ) {
+          return false;
+        }
+        idsIncluidos.add(String(usuarioId));
+        return true;
+      })
+      .map((asignacion) =>
+        String(asignacion.usuario_id ?? asignacion.usuarioId ?? asignacion.id)
+      );
+  }
+
+  function iniciarEdicionApoyos() {
+    setApoyosSeleccionados(obtenerApoyosAsignadosDetalle(casoDetalle));
+    setBusquedaApoyosDetalle("");
+    setErrorGestion("");
+    setEditandoApoyos(true);
+  }
+
+  function cancelarEdicionApoyos() {
+    setApoyosSeleccionados(obtenerApoyosAsignadosDetalle(casoDetalle));
+    setBusquedaApoyosDetalle("");
+    setErrorGestion("");
+    setEditandoApoyos(false);
+  }
+
   function obtenerPlataformasDetalle(caso) {
     const ids = obtenerLista(caso.plataformas_ids);
     if (ids.length > 0) return ids;
     return obtenerLista(caso.plataformas).map((plataforma) =>
       typeof plataforma === "object" ? plataforma.id : plataforma
     );
+  }
+
+  function iniciarEdicionPlataformas() {
+    const ids = obtenerPlataformasDetalle(casoDetalle)
+      .filter((id) => id !== undefined && id !== null && id !== "")
+      .map(String);
+    setPlataformasDetalleSeleccionadas([...new Set(ids)]);
+    setBusquedaPlataformas("");
+    setErrorGestion("");
+    setEditandoPlataformas(true);
+  }
+
+  function cancelarEdicionPlataformas() {
+    const ids = obtenerPlataformasDetalle(casoDetalle)
+      .filter((id) => id !== undefined && id !== null && id !== "")
+      .map(String);
+    setPlataformasDetalleSeleccionadas([...new Set(ids)]);
+    setBusquedaPlataformas("");
+    setErrorGestion("");
+    setEditandoPlataformas(false);
   }
 
   function obtenerUsuariosTabla(caso) {
@@ -1705,6 +1821,41 @@ function Aprovisionamiento() {
         .map(String)
     )]
     : [];
+  const asignacionesDetalle = casoDetalle
+    ? obtenerAsignacionesDetalle(casoDetalle)
+    : [];
+  const asignacionPrincipalDetalle = asignacionesDetalle.find(
+    (asignacion) => asignacion.es_principal ?? asignacion.esPrincipal
+  ) || asignacionesDetalle[0];
+  const usuarioPrincipalDetalleId = asignacionPrincipalDetalle?.usuario_id
+    ?? asignacionPrincipalDetalle?.usuarioId
+    ?? asignacionPrincipalDetalle?.id
+    ?? casoDetalle?.usuario_principal_id
+    ?? casoDetalle?.agente_principal_id;
+  const nombreResponsableDetalle = asignacionPrincipalDetalle?.nombre
+    || (usuarioPrincipalDetalleId
+      ? nombreUsuario(usuarioPrincipalDetalleId)
+      : "—");
+  const apoyosAsignadosDetalle = casoDetalle
+    ? obtenerApoyosAsignadosDetalle(casoDetalle)
+    : [];
+  const nombresAsignadosPorId = new Map(
+    asignacionesDetalle.map((asignacion) => {
+      const usuarioId = asignacion.usuario_id
+        ?? asignacion.usuarioId
+        ?? asignacion.id;
+      return [
+        String(usuarioId),
+        asignacion.nombre || nombreUsuario(usuarioId)
+      ];
+    })
+  );
+  const estadoDetalleNombre = casoDetalle
+    ? casoDetalle.estado
+      || casoDetalle.estado_nombre
+      || nombreCatalogo(nombresCatalogos.estados, casoDetalle.estado_id)
+    : "";
+  const coloresEstadoDetalle = obtenerColoresEstadoDetalle(estadoDetalleNombre);
   const historialOrdenado = [...historialDetalle].sort(compararMovimientos);
 
   return (
@@ -1783,7 +1934,7 @@ function Aprovisionamiento() {
           role="alert"
           style={{
             marginBottom: 16,
-            padding: 12,
+            padding: 9,
             border: "1px solid #fecaca",
             borderRadius: 8,
             background: "#fef2f2",
@@ -1897,23 +2048,98 @@ function Aprovisionamiento() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="aprovisionamiento-detalle-title"
-            style={{ maxWidth: 900, width: "min(900px, 94vw)", textAlign: "left" }}
+            style={{
+              boxSizing: "border-box",
+              width: "min(1080px, 96vw)",
+              maxWidth: 1080,
+              maxHeight: "calc(100vh - 24px)",
+              padding: 16,
+              overflowX: "hidden",
+              overflowY: "auto",
+              overscrollBehavior: "contain",
+              textAlign: "left"
+            }}
           >
             <div
               style={{
+                position: "sticky",
+                top: 0,
+                zIndex: 2,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
-                gap: 12,
-                marginBottom: 18
+                flexWrap: "wrap",
+                gap: "8px 16px",
+                margin: "-16px -16px 12px",
+                padding: "10px 16px",
+                borderBottom: "1px solid #e2e8f0",
+                background: "#fff"
               }}
             >
-              <h2 id="aprovisionamiento-detalle-title" style={{ margin: 0 }}>
-                Detalle del caso {casoDetalle?.numero_caso || ""}
-              </h2>
+              <div style={{ minWidth: 0, flex: "1 1 260px" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: 8
+                  }}
+                >
+                  <h2
+                    id="aprovisionamiento-detalle-title"
+                    style={{
+                      margin: 0,
+                      color: "#1e3a5f",
+                      fontSize: 21,
+                      fontWeight: 750,
+                      letterSpacing: "-0.3px"
+                    }}
+                  >
+                    {casoDetalle?.numero_caso || "Detalle del caso"}
+                  </h2>
+                  {casoDetalle && (
+                    <span
+                      style={{
+                        padding: "3px 9px",
+                        borderRadius: 999,
+                        background: coloresEstadoDetalle.fondo,
+                        color: coloresEstadoDetalle.color,
+                        fontSize: 12,
+                        fontWeight: 700,
+                        lineHeight: 1.4
+                      }}
+                    >
+                      {estadoDetalleNombre}
+                    </span>
+                  )}
+                  {casoDetalle?.reabierto && (
+                    <span
+                      style={{
+                        padding: "3px 9px",
+                        borderRadius: 999,
+                        background: "#ccfbf1",
+                        color: "#0f766e",
+                        fontSize: 12,
+                        fontWeight: 700,
+                        lineHeight: 1.4
+                      }}
+                    >
+                      Reabierto
+                    </span>
+                  )}
+                </div>
+                {casoDetalle && (
+                  <div style={{ marginTop: 4, color: "#475569", fontSize: 13 }}>
+                    Responsable principal:{" "}
+                    <strong style={{ color: "#1f2937" }}>
+                      {nombreResponsableDetalle}
+                    </strong>
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
-                style={estilos.botonSecundario}
+                style={estilos.botonDetalleSecundario}
                 onClick={cerrarDetalleCaso}
               >
                 Cerrar
@@ -1939,46 +2165,34 @@ function Aprovisionamiento() {
 
             {casoDetalle && (
               <>
-                <section style={{ ...estilos.panel, marginBottom: 16 }}>
-                  <h3 style={{ margin: "0 0 14px", color: "#1e3a5f" }}>
+                <section style={{ ...estilos.panel, padding: 14, marginBottom: 10 }}>
+                  <h3 style={{ margin: "0 0 10px", color: "#1e3a5f", fontSize: 15 }}>
                     Información general
                   </h3>
                   <div
                     style={{
                       display: "grid",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
-                      gap: 14
+                      gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+                      gap: "8px 10px"
                     }}
                   >
                     <div>
-                      <strong>Número:</strong>
-                      <div>{casoDetalle.numero_caso || "—"}</div>
-                    </div>
-                    <div>
-                      <strong>Tipo:</strong>
-                      <div>
+                      <div style={{ color: "#64748b", fontSize: 11, fontWeight: 700 }}>Tipo</div>
+                      <div style={{ fontSize: 14, overflowWrap: "anywhere" }}>
                         {casoDetalle.tipo_caso
                           || nombreCatalogo(nombresCatalogos.tiposCaso, casoDetalle.tipo_caso_id)}
                       </div>
                     </div>
                     <div>
-                      <strong>Origen:</strong>
-                      <div>
+                      <div style={{ color: "#64748b", fontSize: 11, fontWeight: 700 }}>Origen</div>
+                      <div style={{ fontSize: 14, overflowWrap: "anywhere" }}>
                         {casoDetalle.origen
                           || nombreCatalogo(nombresCatalogos.origenes, casoDetalle.origen_id)}
                       </div>
                     </div>
                     <div>
-                      <strong>Estado:</strong>
-                      <div>
-                        {casoDetalle.estado
-                          || casoDetalle.estado_nombre
-                          || nombreCatalogo(nombresCatalogos.estados, casoDetalle.estado_id)}
-                      </div>
-                    </div>
-                    <div>
-                      <strong>Referencia:</strong>
-                      <div>
+                      <div style={{ color: "#64748b", fontSize: 11, fontWeight: 700 }}>Referencia</div>
+                      <div style={{ fontSize: 14, overflowWrap: "anywhere" }}>
                         {casoDetalle.referencia_tipo
                           || nombreCatalogo(
                             nombresCatalogos.referencias,
@@ -1990,28 +2204,30 @@ function Aprovisionamiento() {
                       </div>
                     </div>
                     <div>
-                      <strong>Fecha de apertura:</strong>
-                      <div>{mostrarFecha(casoDetalle.fecha_apertura)}</div>
+                      <div style={{ color: "#64748b", fontSize: 11, fontWeight: 700 }}>
+                        Fecha de apertura
+                      </div>
+                      <div style={{ fontSize: 14 }}>{mostrarFecha(casoDetalle.fecha_apertura)}</div>
                     </div>
                     <div>
-                      <strong>Fecha de cierre:</strong>
-                      <div>{mostrarFecha(casoDetalle.fecha_cierre)}</div>
+                      <div style={{ color: "#64748b", fontSize: 11, fontWeight: 700 }}>
+                        Fecha de cierre
+                      </div>
+                      <div style={{ fontSize: 14 }}>{mostrarFecha(casoDetalle.fecha_cierre)}</div>
                     </div>
                     <div>
-                      <strong>Creado por:</strong>
-                      <div>
+                      <div style={{ color: "#64748b", fontSize: 11, fontWeight: 700 }}>
+                        Creado por
+                      </div>
+                      <div style={{ fontSize: 14, overflowWrap: "anywhere" }}>
                         {casoDetalle.creado_por
                           ? nombreUsuario(casoDetalle.creado_por)
                           : "—"}
                       </div>
                     </div>
                     <div>
-                      <strong>Reabierto:</strong>
-                      <div>{casoDetalle.reabierto ? "Sí" : "No"}</div>
-                    </div>
-                    <div>
-                      <strong>Activo:</strong>
-                      <div>
+                      <div style={{ color: "#64748b", fontSize: 11, fontWeight: 700 }}>Activo</div>
+                      <div style={{ fontSize: 14 }}>
                         {casoDetalle.activo === undefined
                           ? "—"
                           : casoDetalle.activo
@@ -2020,48 +2236,105 @@ function Aprovisionamiento() {
                       </div>
                     </div>
                   </div>
-                  <div style={{ marginTop: 16 }}>
-                    <strong>Observación de apertura:</strong>
-                    <p style={{ marginTop: 5, whiteSpace: "pre-wrap" }}>
+                  <div style={{ marginTop: 10 }}>
+                    <div style={{ color: "#64748b", fontSize: 11, fontWeight: 700 }}>
+                      Observación de apertura
+                    </div>
+                    <p
+                      style={{
+                        marginTop: 3,
+                        fontSize: 13,
+                        lineHeight: 1.45,
+                        whiteSpace: "pre-wrap",
+                        overflowWrap: "anywhere"
+                      }}
+                    >
                       {casoDetalle.observacion_apertura || "—"}
                     </p>
                   </div>
-                  <div style={{ marginTop: 14 }}>
-                    <strong>Solución aplicada:</strong>
-                    <p style={{ marginTop: 5, whiteSpace: "pre-wrap" }}>
+                  <div style={{ marginTop: 8 }}>
+                    <div style={{ color: "#64748b", fontSize: 11, fontWeight: 700 }}>
+                      Solución aplicada
+                    </div>
+                    <p
+                      style={{
+                        marginTop: 3,
+                        fontSize: 13,
+                        lineHeight: 1.45,
+                        whiteSpace: "pre-wrap",
+                        overflowWrap: "anywhere"
+                      }}
+                    >
                       {casoDetalle.solucion_aplicada || "—"}
                     </p>
                   </div>
                 </section>
 
-                <section style={{ ...estilos.panel, marginBottom: 16 }}>
-                  <h3 style={{ margin: "0 0 12px", color: "#1e3a5f" }}>
+                <section style={{ ...estilos.panel, padding: 14, marginBottom: 10 }}>
+                  <h3 style={{ margin: "0 0 8px", color: "#1e3a5f", fontSize: 15 }}>
                     Responsable y usuarios de apoyo
                   </h3>
-                  {obtenerAsignacionesDetalle(casoDetalle).length === 0 ? (
-                    <p>No hay usuarios asignados a este caso.</p>
-                  ) : (
-                    <ul style={{ margin: 0, paddingLeft: 22 }}>
-                      {obtenerAsignacionesDetalle(casoDetalle).map((asignacion, indice) => {
-                        const usuarioId = asignacion.usuario_id
-                          ?? asignacion.usuarioId
-                          ?? asignacion.id;
-                        const esPrincipal = asignacion.es_principal
-                          ?? asignacion.esPrincipal
-                          ?? indice === 0;
-                        return (
-                          <li key={`${usuarioId}-${indice}`}>
-                            {esPrincipal ? "Responsable principal: " : "Apoyo: "}
-                            {asignacion.nombre || nombreUsuario(usuarioId)}
-                          </li>
-                        );
-                      })}
-                    </ul>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: 8
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 7 }}>
+                      <span style={{ color: "#64748b", fontSize: 12, fontWeight: 650 }}>
+                        Responsable principal
+                      </span>
+                      <span
+                        style={{
+                          ...estilos.chipDetalle,
+                          borderColor: "#bfdbfe",
+                          background: "#eff6ff",
+                          color: "#1e3a5f",
+                          fontWeight: 650
+                        }}
+                      >
+                        {nombreResponsableDetalle}
+                      </span>
+                    </div>
+                    {puedeEditarApoyos && !editandoApoyos && (
+                      <button
+                        type="button"
+                        style={estilos.botonDetalleSecundario}
+                        onClick={iniciarEdicionApoyos}
+                      >
+                        Editar apoyos
+                      </button>
+                    )}
+                  </div>
+                  {!editandoApoyos && (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 6,
+                        marginTop: 8
+                      }}
+                    >
+                      <span style={{ color: "#64748b", fontSize: 12, fontWeight: 650 }}>
+                        Usuarios de apoyo
+                      </span>
+                      {apoyosAsignadosDetalle.length > 0
+                        ? apoyosAsignadosDetalle.map((usuarioId) => (
+                          <span key={usuarioId} style={estilos.chipDetalle}>
+                            {nombresAsignadosPorId.get(usuarioId) || nombreUsuario(usuarioId)}
+                          </span>
+                        ))
+                        : <span style={{ color: "#64748b", fontSize: 13 }}>Ninguno asignado</span>}
+                    </div>
                   )}
-                  {puedeEditarApoyos && (
+                  {puedeEditarApoyos && editandoApoyos && (
                     <form
                       onSubmit={guardarApoyosCaso}
-                      style={{ marginTop: 16 }}
+                      style={{ marginTop: 10 }}
                     >
                       <SelectorUsuarios
                         titulo="Usuarios de apoyo"
@@ -2075,11 +2348,19 @@ function Aprovisionamiento() {
                         multiple
                         disabled={guardandoApoyos}
                       />
-                      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                        <button
+                          type="button"
+                          style={estilos.botonDetalleSecundario}
+                          onClick={cancelarEdicionApoyos}
+                          disabled={guardandoApoyos}
+                        >
+                          Cancelar
+                        </button>
                         <button
                           type="submit"
                           style={{
-                            ...estilos.botonPrincipal,
+                            ...estilos.botonDetallePrincipal,
                             opacity: guardandoApoyos ? 0.7 : 1
                           }}
                           disabled={
@@ -2095,14 +2376,56 @@ function Aprovisionamiento() {
                   )}
                 </section>
 
-                <section style={{ ...estilos.panel, marginBottom: 16 }}>
-                  <h3 style={{ margin: "0 0 12px", color: "#1e3a5f" }}>
+                <section style={{ ...estilos.panel, padding: 14, marginBottom: 10 }}>
+                  <h3 style={{ margin: "0 0 8px", color: "#1e3a5f", fontSize: 15 }}>
                     Plataformas asociadas
                   </h3>
-                  {puedeEditarPlataformas ? (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: 8
+                    }}
+                  >
+                    <div
+                      role="group"
+                      aria-label="Plataformas asociadas"
+                      style={{ display: "flex", flexWrap: "wrap", gap: 6, minWidth: 0 }}
+                    >
+                      {!editandoPlataformas && (
+                        plataformasAsignadasDetalle.length > 0
+                          ? plataformasAsignadasDetalle.map((plataformaId) => (
+                            <span
+                              key={plataformaId}
+                              style={{
+                                ...estilos.chipDetalle,
+                                borderColor: "#c7d2fe",
+                                background: "#eef2ff",
+                                color: "#3730a3"
+                              }}
+                            >
+                              {nombreCatalogo(nombresCatalogos.plataformas, plataformaId)}
+                            </span>
+                          ))
+                          : <span style={{ color: "#64748b", fontSize: 13 }}>Ninguna asociada</span>
+                      )}
+                    </div>
+                    {puedeEditarPlataformas && !editandoPlataformas && (
+                      <button
+                        type="button"
+                        style={estilos.botonDetalleSecundario}
+                        onClick={iniciarEdicionPlataformas}
+                      >
+                        Editar plataformas
+                      </button>
+                    )}
+                  </div>
+                  {puedeEditarPlataformas && editandoPlataformas && (
                     <form
                       onSubmit={guardarPlataformasCaso}
-                      style={{ marginTop: 12 }}
+                      style={{ marginTop: 10 }}
                     >
                       <SelectorPlataformas
                         titulo="Plataformas asociadas"
@@ -2114,11 +2437,19 @@ function Aprovisionamiento() {
                         onToggle={cambiarPlataformaDetalle}
                         disabled={guardandoPlataformas}
                       />
-                      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                        <button
+                          type="button"
+                          style={estilos.botonDetalleSecundario}
+                          onClick={cancelarEdicionPlataformas}
+                          disabled={guardandoPlataformas}
+                        >
+                          Cancelar
+                        </button>
                         <button
                           type="submit"
                           style={{
-                            ...estilos.botonPrincipal,
+                            ...estilos.botonDetallePrincipal,
                             opacity: guardandoPlataformas ? 0.7 : 1
                           }}
                           disabled={
@@ -2134,23 +2465,11 @@ function Aprovisionamiento() {
                         </button>
                       </div>
                     </form>
-                  ) : (
-                    plataformasAsignadasDetalle.length === 0 ? (
-                      <p>No hay plataformas asociadas.</p>
-                    ) : (
-                      <ul style={{ margin: 0, paddingLeft: 22 }}>
-                        {plataformasAsignadasDetalle.map((plataformaId) => (
-                          <li key={plataformaId}>
-                            {nombreCatalogo(nombresCatalogos.plataformas, plataformaId)}
-                          </li>
-                        ))}
-                      </ul>
-                    )
                   )}
                 </section>
 
-                <section style={{ ...estilos.panel, marginBottom: 16 }}>
-                  <h3 style={{ margin: "0 0 12px", color: "#1e3a5f" }}>
+                <section style={{ ...estilos.panel, padding: 14, marginBottom: 10 }}>
+                  <h3 style={{ margin: "0 0 10px", color: "#1e3a5f", fontSize: 15 }}>
                     Gestión del caso
                   </h3>
 
@@ -2158,8 +2477,8 @@ function Aprovisionamiento() {
                     <div
                       role="alert"
                       style={{
-                        marginBottom: 12,
-                        padding: 10,
+                        marginBottom: 10,
+                        padding: 8,
                         borderRadius: 7,
                         background: "#fef2f2",
                         color: "#991b1b"
@@ -2174,19 +2493,22 @@ function Aprovisionamiento() {
 
                       <form
                         onSubmit={actualizarEstadoCaso}
-                        style={{ marginBottom: 18 }}
+                        style={{ marginBottom: 12 }}
                       >
                         <div
                           style={{
                             display: "flex",
                             alignItems: "flex-end",
-                            gap: 10,
+                            gap: 8,
                             flexWrap: "wrap",
-                            marginBottom: 12
+                            marginBottom: 8
                           }}
                         >
                           <div style={{ ...estilos.grupoCampo, flex: "1 1 240px", marginBottom: 0 }}>
-                            <label htmlFor="estado-caso" style={estilos.etiqueta}>
+                            <label
+                              htmlFor="estado-caso"
+                              style={{ ...estilos.etiqueta, marginBottom: 3, fontSize: 13 }}
+                            >
                               Estado
                             </label>
                             <select
@@ -2196,7 +2518,7 @@ function Aprovisionamiento() {
                                 setEstadoSeleccionado(evento.target.value);
                                 setErrorGestion("");
                               }}
-                              style={estilos.campo}
+                              style={{ ...estilos.campo, minHeight: 36, padding: "6px 9px", fontSize: 14 }}
                               required
                             >
                               <option value="">Seleccione un estado</option>
@@ -2214,8 +2536,11 @@ function Aprovisionamiento() {
                             String(estado.id) === String(estadoSeleccionado)
                             && estado.nombre === "Finalizado"
                         ) && (
-                          <div style={estilos.grupoCampo}>
-                            <label htmlFor="solucion-aplicada-caso" style={estilos.etiqueta}>
+                          <div style={{ ...estilos.grupoCampo, marginBottom: 10 }}>
+                            <label
+                              htmlFor="solucion-aplicada-caso"
+                              style={{ ...estilos.etiqueta, marginBottom: 3, fontSize: 13 }}
+                            >
                               Solución aplicada *
                             </label>
                             <textarea
@@ -2227,7 +2552,7 @@ function Aprovisionamiento() {
                               }}
                               style={{
                                 ...estilos.campo,
-                                minHeight: 90,
+                                minHeight: 76,
                                 resize: "vertical"
                               }}
                               maxLength={5000}
@@ -2241,7 +2566,7 @@ function Aprovisionamiento() {
                           <button
                             type="submit"
                             style={{
-                              ...estilos.botonPrincipal,
+                              ...estilos.botonDetallePrincipal,
                               opacity: actualizandoEstado ? 0.7 : 1
                             }}
                             disabled={
@@ -2257,8 +2582,11 @@ function Aprovisionamiento() {
                       </form>
 
                       <form onSubmit={registrarIntervencion}>
-                        <div style={estilos.grupoCampo}>
-                          <label htmlFor="intervencion-caso" style={estilos.etiqueta}>
+                        <div style={{ ...estilos.grupoCampo, marginBottom: 8 }}>
+                          <label
+                            htmlFor="intervencion-caso"
+                            style={{ ...estilos.etiqueta, marginBottom: 3, fontSize: 13 }}
+                          >
                             Registrar intervención
                           </label>
                           <textarea
@@ -2267,7 +2595,7 @@ function Aprovisionamiento() {
                             onChange={(evento) => setObservacionIntervencion(evento.target.value)}
                             style={{
                               ...estilos.campo,
-                              minHeight: 90,
+                              minHeight: 76,
                               resize: "vertical"
                             }}
                             maxLength={5000}
@@ -2279,7 +2607,7 @@ function Aprovisionamiento() {
                           <button
                             type="submit"
                             style={{
-                              ...estilos.botonPrincipal,
+                              ...estilos.botonDetallePrincipal,
                               opacity: guardandoIntervencion ? 0.7 : 1
                             }}
                             disabled={
@@ -2302,21 +2630,21 @@ function Aprovisionamiento() {
                   <div>
                     <div
                       style={{
-                        padding: 16,
-                        borderRadius: 10,
+                        padding: 12,
+                        borderRadius: 8,
                         background: "#f1f5f9",
                         border: "1px solid #cbd5e1",
-                        marginBottom: 16
+                        marginBottom: 12
                       }}
                     >
                       <strong style={{ color: "#334155" }}>
                         Caso finalizado
                       </strong>
 
-                      <p style={{ margin: "8px 0 0", color: "#475569" }}>
+                      <p style={{ margin: "5px 0 0", color: "#475569", fontSize: 13, lineHeight: 1.45 }}>
                         Este caso se encuentra cerrado. No se permiten cambios de estado,
-                        intervenciones ni modificaciones de usuarios de apoyo hasta que
-                        sea reabierto.
+                        intervenciones ni modificaciones de usuarios de apoyo o plataformas
+                        hasta que sea reabierto.
                       </p>
                     </div>
 
@@ -2326,7 +2654,7 @@ function Aprovisionamiento() {
                           <div style={{ display: "flex", justifyContent: "flex-end" }}>
                             <button
                               type="button"
-                              style={estilos.botonPrincipal}
+                              style={estilos.botonDetallePrincipal}
                               onClick={() => {
                                 setMostrarReapertura(true);
                                 setErrorGestion("");
@@ -2337,10 +2665,10 @@ function Aprovisionamiento() {
                           </div>
                         ) : (
                           <form onSubmit={reabrirCaso}>
-                            <div style={estilos.grupoCampo}>
+                            <div style={{ ...estilos.grupoCampo, marginBottom: 10 }}>
                               <label
                                 htmlFor="justificacion-reapertura"
-                                style={estilos.etiqueta}
+                                style={{ ...estilos.etiqueta, marginBottom: 3, fontSize: 13 }}
                               >
                                 Justificación de reapertura *
                               </label>
@@ -2353,7 +2681,7 @@ function Aprovisionamiento() {
                                 }
                                 style={{
                                   ...estilos.campo,
-                                  minHeight: 110,
+                                  minHeight: 76,
                                   resize: "vertical"
                                 }}
                                 maxLength={5000}
@@ -2366,7 +2694,7 @@ function Aprovisionamiento() {
                               style={{
                                 display: "flex",
                                 justifyContent: "flex-end",
-                                gap: 10
+                                gap: 8
                               }}
                             >
                               <button
@@ -2377,20 +2705,14 @@ function Aprovisionamiento() {
                                   setErrorGestion("");
                                 }}
                                 disabled={reabriendoCaso}
-                                style={{
-                                  padding: "10px 18px",
-                                  borderRadius: 8,
-                                  border: "1px solid #cbd5e1",
-                                  background: "#ffffff",
-                                  cursor: "pointer"
-                                }}
+                                style={estilos.botonDetalleSecundario}
                               >
                                 Cancelar
                               </button>
 
                               <button
                                 type="submit"
-                                style={estilos.botonPrincipal}
+                                style={estilos.botonDetallePrincipal}
                                 disabled={
                                   reabriendoCaso
                                   || !justificacionReapertura.trim()
@@ -2413,8 +2735,8 @@ function Aprovisionamiento() {
                 )}
                 </section>
 
-                <section style={estilos.panel}>
-                  <h3 style={{ margin: "0 0 12px", color: "#1e3a5f" }}>
+                <section style={{ ...estilos.panel, padding: 14 }}>
+                  <h3 style={{ margin: "0 0 8px", color: "#1e3a5f", fontSize: 15 }}>
                     Historial de movimientos
                   </h3>
                   {errorHistorial ? (
@@ -2440,10 +2762,10 @@ function Aprovisionamiento() {
                             style={{
                               position: "relative",
                               display: "grid",
-                              gridTemplateColumns: "18px minmax(0, 1fr)",
-                              gap: 12,
+                              gridTemplateColumns: "16px minmax(0, 1fr)",
+                              gap: 8,
                               minWidth: 0,
-                              paddingBottom: indice < historialOrdenado.length - 1 ? 16 : 0
+                              paddingBottom: indice < historialOrdenado.length - 1 ? 8 : 0
                             }}
                           >
                             {indice < historialOrdenado.length - 1 && (
@@ -2451,7 +2773,7 @@ function Aprovisionamiento() {
                                 aria-hidden="true"
                                 style={{
                                   position: "absolute",
-                                  top: 13,
+                                  top: 12,
                                   bottom: -1,
                                   left: 6,
                                   width: 2,
@@ -2475,7 +2797,7 @@ function Aprovisionamiento() {
                             <article
                               style={{
                                 minWidth: 0,
-                                padding: 12,
+                                padding: 9,
                                 border: "1px solid #e2e8f0",
                                 borderLeft: `3px solid ${tipo.color}`,
                                 borderRadius: 8,
@@ -2488,19 +2810,19 @@ function Aprovisionamiento() {
                                   alignItems: "center",
                                   justifyContent: "space-between",
                                   flexWrap: "wrap",
-                                  gap: 8,
-                                  marginBottom: 8
+                                  gap: 6,
+                                  marginBottom: 6
                                 }}
                               >
                                 <span
                                   style={{
                                     display: "inline-flex",
                                     alignItems: "center",
-                                    padding: "3px 8px",
+                                    padding: "2px 7px",
                                     borderRadius: 999,
                                     background: tipo.fondo,
                                     color: tipo.color,
-                                    fontSize: 13,
+                                    fontSize: 12,
                                     fontWeight: 700
                                   }}
                                 >
@@ -2508,17 +2830,17 @@ function Aprovisionamiento() {
                                 </span>
                                 <time
                                   dateTime={movimiento.fecha || undefined}
-                                  style={{ color: "#475569", fontSize: 13 }}
+                                  style={{ color: "#475569", fontSize: 12 }}
                                 >
                                   {mostrarFecha(movimiento.fecha)}
                                 </time>
                               </div>
                               {tipo.nombre === "Finalización" && movimiento.accion && (
-                                <p style={{ margin: "0 0 6px", color: "#64748b", fontSize: 12 }}>
+                                <p style={{ margin: "0 0 4px", color: "#64748b", fontSize: 12 }}>
                                   Acción registrada: {movimiento.accion}
                                 </p>
                               )}
-                              <p style={{ margin: "0 0 6px", color: "#334155", fontSize: 14 }}>
+                              <p style={{ margin: "0 0 4px", color: "#334155", fontSize: 13 }}>
                                 <strong>Usuario:</strong>{" "}
                                 {movimiento.usuario_id
                                   ? nombreUsuario(movimiento.usuario_id)
@@ -2528,8 +2850,8 @@ function Aprovisionamiento() {
                                 style={{
                                   margin: 0,
                                   color: "#1f2937",
-                                  fontSize: 14,
-                                  lineHeight: 1.5,
+                                  fontSize: 13,
+                                  lineHeight: 1.45,
                                   whiteSpace: "pre-wrap",
                                   overflowWrap: "anywhere"
                                 }}

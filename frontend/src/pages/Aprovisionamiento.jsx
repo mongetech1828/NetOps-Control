@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 
 const FORMULARIO_VACIO = {
@@ -112,6 +112,181 @@ const estilos = {
   }
 };
 
+function SelectorPlataformas({
+  titulo,
+  idPrefix,
+  plataformas,
+  seleccionadas,
+  busqueda,
+  onBusquedaChange,
+  onToggle,
+  disabled = false
+}) {
+  const idsSeleccionados = [...new Set(seleccionadas.map(String))];
+  const plataformasPorId = new Map(
+    plataformas.map((plataforma) => [String(plataforma.id), plataforma])
+  );
+  const termino = busqueda.trim().toLocaleLowerCase("es");
+  const idsDisponibles = new Set();
+  const resultados = plataformas
+    .filter((plataforma) => {
+      const id = String(plataforma.id);
+      if (idsDisponibles.has(id)) return false;
+      idsDisponibles.add(id);
+      return String(plataforma.nombre || "")
+        .toLocaleLowerCase("es")
+        .includes(termino);
+    })
+    .sort((a, b) =>
+      String(a.nombre || "").localeCompare(
+        String(b.nombre || ""),
+        "es",
+        { sensitivity: "base" }
+      )
+    );
+
+  return (
+    <div style={estilos.grupoCampo}>
+      <div style={estilos.etiqueta}>{titulo}</div>
+      <div
+        role="group"
+        aria-label={`${titulo} seleccionadas`}
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 7,
+          minHeight: 38,
+          marginBottom: 10
+        }}
+      >
+        {idsSeleccionados.map((id) => {
+          const nombre = plataformasPorId.get(id)?.nombre || `Plataforma ${id}`;
+          return (
+            <span
+              key={id}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                maxWidth: "100%",
+                padding: "4px 7px 4px 10px",
+                border: "1px solid #bfdbfe",
+                borderRadius: 999,
+                background: "#eff6ff",
+                color: "#1e3a5f",
+                fontSize: 13
+              }}
+            >
+              <span style={{ overflowWrap: "anywhere" }}>{nombre}</span>
+              <button
+                type="button"
+                aria-label={`Quitar plataforma ${nombre}`}
+                onClick={() => onToggle(id)}
+                disabled={disabled}
+                style={{
+                  padding: "0 2px",
+                  border: 0,
+                  background: "transparent",
+                  color: "#1e3a5f",
+                  font: "inherit",
+                  fontSize: 18,
+                  lineHeight: 1,
+                  cursor: disabled ? "not-allowed" : "pointer"
+                }}
+              >
+                ×
+              </button>
+            </span>
+          );
+        })}
+      </div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: 8,
+          marginBottom: 8
+        }}
+      >
+        <label
+          htmlFor={`${idPrefix}-busqueda`}
+          style={{ ...estilos.etiqueta, margin: 0 }}
+        >
+          Buscar plataforma
+        </label>
+        <span
+          role="status"
+          aria-live="polite"
+          style={{ color: "#64748b", fontSize: 13 }}
+        >
+          {idsSeleccionados.length} seleccionadas
+        </span>
+      </div>
+      <input
+        id={`${idPrefix}-busqueda`}
+        type="search"
+        value={busqueda}
+        onChange={(evento) => onBusquedaChange(evento.target.value)}
+        placeholder="Escriba un nombre..."
+        style={estilos.campo}
+        disabled={disabled}
+      />
+      <ul
+        aria-label={`${titulo} disponibles`}
+        style={{
+          maxHeight: 180,
+          overflowY: "auto",
+          margin: "8px 0 0",
+          padding: 0,
+          border: "1px solid #cbd5e1",
+          borderRadius: 8,
+          listStyle: "none"
+        }}
+      >
+        {resultados.length > 0 ? (
+          resultados.map((plataforma) => {
+            const id = String(plataforma.id);
+            const seleccionado = idsSeleccionados.includes(id);
+            return (
+              <li key={id}>
+                <label
+                  htmlFor={`${idPrefix}-plataforma-${id}`}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    padding: "8px 10px",
+                    borderBottom: "1px solid #e2e8f0",
+                    background: seleccionado ? "#eff6ff" : "#fff",
+                    cursor: disabled ? "not-allowed" : "pointer"
+                  }}
+                >
+                  <input
+                    id={`${idPrefix}-plataforma-${id}`}
+                    type="checkbox"
+                    checked={seleccionado}
+                    onChange={() => onToggle(id)}
+                    disabled={disabled}
+                  />
+                  <span style={{ overflowWrap: "anywhere" }}>
+                    {plataforma.nombre}
+                  </span>
+                </label>
+              </li>
+            );
+          })
+        ) : (
+          <li style={{ padding: 10, color: "#64748b", fontSize: 13 }}>
+            No hay plataformas que coincidan con la búsqueda.
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
 function mostrarFecha(fecha) {
   if (!fecha) return "—";
   const valor = new Date(fecha);
@@ -216,7 +391,12 @@ function Aprovisionamiento() {
   const [solucionAplicada, setSolucionAplicada] = useState("");
   const [observacionIntervencion, setObservacionIntervencion] = useState("");
   const [apoyosSeleccionados, setApoyosSeleccionados] = useState([]);
+  const [busquedaApoyosDetalle, setBusquedaApoyosDetalle] = useState("");
   const [guardandoApoyos, setGuardandoApoyos] = useState(false);
+  const [plataformasDetalleSeleccionadas, setPlataformasDetalleSeleccionadas] = useState([]);
+  const [busquedaPlataformas, setBusquedaPlataformas] = useState("");
+  const [guardandoPlataformas, setGuardandoPlataformas] = useState(false);
+  const detalleSolicitudId = useRef(0);
   
   // Control de reapertura de casos finalizados.
   const [mostrarReapertura, setMostrarReapertura] = useState(false);
@@ -341,6 +521,31 @@ function Aprovisionamiento() {
     () => new Map(usuarios.map((usuario) => [String(usuario.id), usuario])),
     [usuarios]
   );
+  const usuarioPrincipalIdCaso = casoDetalle
+    ? obtenerUsuarioPrincipalId(casoDetalle)
+    : null;
+  const idsIncluidosApoyo = new Set();
+  const usuariosApoyoDisponibles = usuarios
+    .filter((usuario) => {
+      const id = String(usuario.id);
+      if (
+        !id
+        || id === "undefined"
+        || id === String(usuarioPrincipalIdCaso)
+        || idsIncluidosApoyo.has(id)
+      ) {
+        return false;
+      }
+      idsIncluidosApoyo.add(id);
+      return true;
+    })
+    .sort((a, b) =>
+      String(a.nombre || a.correo || `Usuario ${a.id}`).localeCompare(
+        String(b.nombre || b.correo || `Usuario ${b.id}`),
+        "es",
+        { sensitivity: "base" }
+      )
+    );
   const nombresCatalogos = useMemo(() => ({
     tiposCaso: new Map(tiposCaso.map((tipo) => [String(tipo.id), tipo.nombre])),
     origenes: new Map(origenes.map((origen) => [String(origen.id), origen.nombre])),
@@ -392,8 +597,22 @@ function Aprovisionamiento() {
     setFormulario((actual) => ({ ...actual, [nombre]: seleccionados }));
   }
 
+  function cambiarPlataformaFormulario(plataformaId) {
+    const id = String(plataformaId);
+    setFormulario((actual) => {
+      const seleccionadas = [...new Set(actual.plataformas_ids.map(String))];
+      return {
+        ...actual,
+        plataformas_ids: seleccionadas.includes(id)
+          ? seleccionadas.filter((seleccionada) => seleccionada !== id)
+          : [...seleccionadas, id]
+      };
+    });
+  }
+
   function abrirModal() {
     setFormulario(FORMULARIO_VACIO);
+    setBusquedaPlataformas("");
     setError(errorCatalogos);
     setMostrarModal(true);
   }
@@ -402,6 +621,7 @@ function Aprovisionamiento() {
     if (guardando) return;
     setMostrarModal(false);
     setFormulario(FORMULARIO_VACIO);
+    setBusquedaPlataformas("");
   }
 
   async function crearCaso(evento) {
@@ -482,9 +702,13 @@ function Aprovisionamiento() {
   }
 
   async function abrirDetalleCaso(casoId) {
+    const solicitudId = ++detalleSolicitudId.current;
     setMostrarDetalle(true);
     setCargandoDetalle(true);
     setCasoDetalle(null);
+    setBusquedaApoyosDetalle("");
+    setPlataformasDetalleSeleccionadas([]);
+    setBusquedaPlataformas("");
     setHistorialDetalle([]);
     setErrorDetalle("");
     setErrorHistorial("");
@@ -510,6 +734,8 @@ function Aprovisionamiento() {
       })
     ]);
 
+    if (solicitudId !== detalleSolicitudId.current) return;
+
     if (resultadoCaso.status === "fulfilled") {
       setCasoDetalle(resultadoCaso.value);
       setEstadoSeleccionado(
@@ -519,13 +745,28 @@ function Aprovisionamiento() {
       );
       setSolucionAplicada(resultadoCaso.value.solucion_aplicada || "");
       const asignaciones = obtenerAsignacionesDetalle(resultadoCaso.value);
-      setApoyosSeleccionados(
-        asignaciones
-          .filter((asignacion) => !(asignacion.es_principal ?? asignacion.esPrincipal))
-          .map((asignacion) =>
-            String(asignacion.usuario_id ?? asignacion.usuarioId ?? asignacion.id)
-          )
-      );
+      const usuarioPrincipalId = obtenerUsuarioPrincipalId(resultadoCaso.value);
+      const apoyosIds = asignaciones
+        .filter((asignacion, indice) => {
+          const esPrincipal = asignacion.es_principal
+            ?? asignacion.esPrincipal
+            ?? indice === 0;
+          const usuarioId = asignacion.usuario_id
+            ?? asignacion.usuarioId
+            ?? asignacion.id;
+          return !esPrincipal
+            && usuarioId !== undefined
+            && usuarioId !== null
+            && String(usuarioId) !== String(usuarioPrincipalId);
+        })
+        .map((asignacion) =>
+          String(asignacion.usuario_id ?? asignacion.usuarioId ?? asignacion.id)
+        );
+      setApoyosSeleccionados([...new Set(apoyosIds)]);
+      const plataformasIds = obtenerPlataformasDetalle(resultadoCaso.value)
+        .filter((id) => id !== undefined && id !== null && id !== "")
+        .map(String);
+      setPlataformasDetalleSeleccionadas([...new Set(plataformasIds)]);
     } else {
       console.error("Error cargando detalle del caso:", resultadoCaso.reason);
       setErrorDetalle(
@@ -754,6 +995,94 @@ function Aprovisionamiento() {
     }
   }
 
+  function puedeEditarPlataformasCaso(caso) {
+    if (!caso || String(caso.estado_id) === "4") return false;
+    if (esResponsablePrincipal(caso)) return true;
+    try {
+      return caso.creado_por !== undefined
+        && caso.creado_por !== null
+        && String(caso.creado_por) === String(obtenerUsuarioSesion());
+    } catch {
+      return false;
+    }
+  }
+
+  function cambiarPlataformaDetalle(plataformaId) {
+    const id = String(plataformaId);
+    setPlataformasDetalleSeleccionadas((actuales) => {
+      const seleccionadas = [...new Set(actuales.map(String))];
+      return seleccionadas.includes(id)
+        ? seleccionadas.filter((seleccionada) => seleccionada !== id)
+        : [...seleccionadas, id];
+    });
+    setErrorGestion("");
+  }
+
+  async function guardarPlataformasCaso(evento) {
+    evento.preventDefault();
+    setErrorGestion("");
+
+    if (!casoDetalle?.id) {
+      setErrorGestion("No se pudo identificar el caso.");
+      return;
+    }
+
+    if (!puedeEditarPlataformasCaso(casoDetalle)) {
+      setErrorGestion(
+        "Solo el creador o el responsable principal pueden modificar las plataformas."
+      );
+      return;
+    }
+
+    setGuardandoPlataformas(true);
+    try {
+      const usuarioGuardado = JSON.parse(
+        localStorage.getItem("usuario") || "{}"
+      );
+      const token = usuarioGuardado.token;
+      if (!token) {
+        throw new Error(
+          "No se encontró una sesión válida. Inicie sesión nuevamente."
+        );
+      }
+
+      const casoId = casoDetalle.id;
+      const respuesta = await fetch(
+        `/api/aprovisionamiento/${casoId}/plataformas`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            plataformas_ids: plataformasDetalleSeleccionadas.map(Number)
+          })
+        }
+      );
+
+      if (!respuesta.ok) {
+        const respuestaError = await respuesta.json().catch(() => ({}));
+        throw new Error(
+          respuestaError.error
+            || `No se pudieron actualizar las plataformas (${respuesta.status}).`
+        );
+      }
+
+      await Promise.all([
+        abrirDetalleCaso(casoId),
+        cargarCasos()
+      ]);
+    } catch (errorPlataformas) {
+      console.error("Error actualizando plataformas del caso:", errorPlataformas);
+      setErrorGestion(
+        errorPlataformas.message || "No se pudieron actualizar las plataformas."
+      );
+    } finally {
+      setGuardandoPlataformas(false);
+    }
+  }
+
   async function guardarApoyosCaso(evento) {
     evento.preventDefault();
     setErrorGestion("");
@@ -906,8 +1235,13 @@ function Aprovisionamiento() {
   }
 
   function cerrarDetalleCaso() {
+    detalleSolicitudId.current += 1;
     setMostrarDetalle(false);
     setCasoDetalle(null);
+    setCargandoDetalle(false);
+    setBusquedaApoyosDetalle("");
+    setPlataformasDetalleSeleccionadas([]);
+    setBusquedaPlataformas("");
     setHistorialDetalle([]);
 
     // Limpiar el formulario de reapertura.
@@ -1035,6 +1369,38 @@ function Aprovisionamiento() {
       setError("No se pudo exportar la lista de casos a Excel.");
     }
   }
+
+  function cambiarApoyoSeleccionado(usuarioId) {
+    const id = String(usuarioId);
+    setApoyosSeleccionados((actuales) => {
+      const unicos = [...new Set(actuales.map(String))];
+      return unicos.includes(id)
+        ? unicos.filter((seleccionado) => seleccionado !== id)
+        : [...unicos, id];
+    });
+    setErrorGestion("");
+  }
+
+  const puedeEditarApoyos = Boolean(
+    casoDetalle
+    && String(casoDetalle.estado_id) !== "4"
+    && esResponsablePrincipal(casoDetalle)
+  );
+  const puedeEditarPlataformas = Boolean(
+    casoDetalle && puedeEditarPlataformasCaso(casoDetalle)
+  );
+  const plataformasAsignadasDetalle = casoDetalle
+    ? [...new Set(
+      obtenerPlataformasDetalle(casoDetalle)
+        .filter((id) => id !== undefined && id !== null && id !== "")
+        .map(String)
+    )]
+    : [];
+  const usuariosApoyoFiltrados = usuariosApoyoDisponibles.filter((usuario) =>
+    String(usuario.nombre || "")
+      .toLocaleLowerCase("es")
+      .includes(busquedaApoyosDetalle.trim().toLocaleLowerCase("es"))
+  );
 
   return (
     <section style={estilos.pagina}>
@@ -1387,91 +1753,224 @@ function Aprovisionamiento() {
                       })}
                     </ul>
                   )}
-                  <form
-                    onSubmit={guardarApoyosCaso}
-                    style={{ marginTop: 16 }}
-                  >
-                    <div style={estilos.grupoCampo}>
-                      <label htmlFor="usuarios-apoyo-detalle" style={estilos.etiqueta}>
-                        Usuarios de apoyo
-                      </label>
-                      <select
-                        id="usuarios-apoyo-detalle"
-                        multiple
-                        value={apoyosSeleccionados}
-                        onChange={(evento) => {
-                          setApoyosSeleccionados(
-                            Array.from(
-                              evento.target.selectedOptions,
-                              (opcion) => opcion.value
-                            )
-                          );
-                          setErrorGestion("");
-                        }}
-                        style={{ ...estilos.campo, minHeight: 100 }}
-                        disabled={
-                          String(casoDetalle.estado_id) === "4"
-                          || !esResponsablePrincipal(casoDetalle)
-                          || guardandoApoyos
-                        }
-                      >
-                        {usuarios
-                          .filter(
-                            (usuario) =>
-                              String(usuario.id)
-                              !== String(obtenerUsuarioPrincipalId(casoDetalle))
-                          )
-                          .map((usuario) => (
-                            <option key={usuario.id} value={usuario.id}>
-                              {usuario.nombre || usuario.correo || `Usuario ${usuario.id}`}
-                            </option>
-                          ))}
-                      </select>
-                      <small style={{ color: "#64748b" }}>
-                        El responsable principal puede seleccionar uno o varios usuarios de apoyo.
-                        Use Ctrl (Windows) o Cmd (Mac) para elegir varios.
-                      </small>
-                    </div>
-                    {!esResponsablePrincipal(casoDetalle) && (
-                      <p style={{ marginBottom: 10, color: "#64748b", fontSize: 13 }}>
-                        Solo el responsable principal puede modificar los apoyos.
-                      </p>
-                    )}
-                    <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                      <button
-                        type="submit"
-                        style={{
-                          ...estilos.botonPrincipal,
-                          opacity: guardandoApoyos ? 0.7 : 1
-                        }}
-                        disabled={
-                          String(casoDetalle.estado_id) === "4"
-                          || !esResponsablePrincipal(casoDetalle)
-                          || guardandoApoyos
-                          || actualizandoEstado
-                          || guardandoIntervencion
-                        }
-                      >
-                        {guardandoApoyos ? "Guardando..." : "Guardar apoyos"}
-                      </button>
-                    </div>
-                  </form>
+                  {puedeEditarApoyos && (
+                    <form
+                      onSubmit={guardarApoyosCaso}
+                      style={{ marginTop: 16 }}
+                    >
+                      <div style={estilos.grupoCampo}>
+                        <div style={estilos.etiqueta}>
+                          Usuarios de apoyo
+                        </div>
+                        <div
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: 7,
+                            minHeight: 38,
+                            marginBottom: 10
+                          }}
+                          role="group"
+                          aria-label="Usuarios de apoyo seleccionados"
+                        >
+                          {Array.from(new Set(apoyosSeleccionados.map(String))).map((usuarioId) => {
+                            const nombre = nombreUsuario(usuarioId);
+                            return (
+                              <span
+                                key={usuarioId}
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 6,
+                                  maxWidth: "100%",
+                                  padding: "4px 7px 4px 10px",
+                                  border: "1px solid #bfdbfe",
+                                  borderRadius: 999,
+                                  background: "#eff6ff",
+                                  color: "#1e3a5f",
+                                  fontSize: 13
+                                }}
+                              >
+                                <span style={{ overflowWrap: "anywhere" }}>{nombre}</span>
+                                <button
+                                  type="button"
+                                  aria-label={`Quitar a ${nombre} de usuarios de apoyo`}
+                                  onClick={() => cambiarApoyoSeleccionado(usuarioId)}
+                                  disabled={guardandoApoyos}
+                                  style={{
+                                    padding: "0 2px",
+                                    border: 0,
+                                    background: "transparent",
+                                    color: "#1e3a5f",
+                                    font: "inherit",
+                                    fontSize: 18,
+                                    lineHeight: 1,
+                                    cursor: guardandoApoyos ? "not-allowed" : "pointer"
+                                  }}
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            );
+                          })}
+                        </div>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            flexWrap: "wrap",
+                            gap: 8,
+                            marginBottom: 8
+                          }}
+                        >
+                          <label
+                            htmlFor="busqueda-apoyos-detalle"
+                            style={{ ...estilos.etiqueta, margin: 0 }}
+                          >
+                            Buscar por nombre
+                          </label>
+                          <span
+                            role="status"
+                            aria-live="polite"
+                            style={{ color: "#64748b", fontSize: 13 }}
+                          >
+                            {apoyosSeleccionados.length} seleccionados
+                          </span>
+                        </div>
+                        <input
+                          id="busqueda-apoyos-detalle"
+                          type="search"
+                          value={busquedaApoyosDetalle}
+                          onChange={(evento) => setBusquedaApoyosDetalle(evento.target.value)}
+                          placeholder="Escriba un nombre..."
+                          style={estilos.campo}
+                          disabled={guardandoApoyos}
+                        />
+                        <ul
+                          aria-label="Resultados de usuarios de apoyo"
+                          style={{
+                            maxHeight: 180,
+                            overflowY: "auto",
+                            margin: "8px 0 0",
+                            padding: 0,
+                            border: "1px solid #cbd5e1",
+                            borderRadius: 8,
+                            listStyle: "none"
+                          }}
+                        >
+                          {usuariosApoyoFiltrados.length > 0 ? (
+                            usuariosApoyoFiltrados.map((usuario) => {
+                              const usuarioId = String(usuario.id);
+                              const nombre = usuario.nombre
+                                || usuario.correo
+                                || `Usuario ${usuario.id}`;
+                              const seleccionado = apoyosSeleccionados
+                                .some((id) => String(id) === usuarioId);
+                              return (
+                                <li key={usuarioId}>
+                                  <label
+                                    htmlFor={`apoyo-detalle-${usuarioId}`}
+                                    style={{
+                                      display: "flex",
+                                      alignItems: "center",
+                                      gap: 10,
+                                      padding: "8px 10px",
+                                      borderBottom: "1px solid #e2e8f0",
+                                      background: seleccionado ? "#eff6ff" : "#fff",
+                                      cursor: guardandoApoyos ? "not-allowed" : "pointer"
+                                    }}
+                                  >
+                                    <input
+                                      id={`apoyo-detalle-${usuarioId}`}
+                                      type="checkbox"
+                                      checked={seleccionado}
+                                      onChange={() => cambiarApoyoSeleccionado(usuarioId)}
+                                      disabled={guardandoApoyos}
+                                    />
+                                    <span style={{ overflowWrap: "anywhere" }}>{nombre}</span>
+                                  </label>
+                                </li>
+                              );
+                            })
+                          ) : (
+                            <li style={{ padding: 10, color: "#64748b", fontSize: 13 }}>
+                              No hay usuarios que coincidan con la búsqueda.
+                            </li>
+                          )}
+                        </ul>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                        <button
+                          type="submit"
+                          style={{
+                            ...estilos.botonPrincipal,
+                            opacity: guardandoApoyos ? 0.7 : 1
+                          }}
+                          disabled={
+                            guardandoApoyos
+                            || actualizandoEstado
+                            || guardandoIntervencion
+                          }
+                        >
+                          {guardandoApoyos ? "Guardando..." : "Guardar apoyos"}
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </section>
 
                 <section style={{ ...estilos.panel, marginBottom: 16 }}>
                   <h3 style={{ margin: "0 0 12px", color: "#1e3a5f" }}>
                     Plataformas asociadas
                   </h3>
-                  {obtenerPlataformasDetalle(casoDetalle).length === 0 ? (
-                    <p>No hay plataformas asociadas.</p>
+                  {puedeEditarPlataformas ? (
+                    <form
+                      onSubmit={guardarPlataformasCaso}
+                      style={{ marginTop: 12 }}
+                    >
+                      <SelectorPlataformas
+                        titulo="Plataformas asociadas"
+                        idPrefix="detalle-plataformas"
+                        plataformas={plataformas}
+                        seleccionadas={plataformasDetalleSeleccionadas}
+                        busqueda={busquedaPlataformas}
+                        onBusquedaChange={setBusquedaPlataformas}
+                        onToggle={cambiarPlataformaDetalle}
+                        disabled={guardandoPlataformas}
+                      />
+                      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                        <button
+                          type="submit"
+                          style={{
+                            ...estilos.botonPrincipal,
+                            opacity: guardandoPlataformas ? 0.7 : 1
+                          }}
+                          disabled={
+                            guardandoPlataformas
+                            || guardandoApoyos
+                            || actualizandoEstado
+                            || guardandoIntervencion
+                          }
+                        >
+                          {guardandoPlataformas
+                            ? "Guardando..."
+                            : "Guardar plataformas"}
+                        </button>
+                      </div>
+                    </form>
                   ) : (
-                    <ul style={{ margin: 0, paddingLeft: 22 }}>
-                      {obtenerPlataformasDetalle(casoDetalle).map((plataformaId) => (
-                        <li key={plataformaId}>
-                          {nombreCatalogo(nombresCatalogos.plataformas, plataformaId)}
-                        </li>
-                      ))}
-                    </ul>
+                    plataformasAsignadasDetalle.length === 0 ? (
+                      <p>No hay plataformas asociadas.</p>
+                    ) : (
+                      <ul style={{ margin: 0, paddingLeft: 22 }}>
+                        {plataformasAsignadasDetalle.map((plataformaId) => (
+                          <li key={plataformaId}>
+                            {nombreCatalogo(nombresCatalogos.plataformas, plataformaId)}
+                          </li>
+                        ))}
+                      </ul>
+                    )
                   )}
                 </section>
 
@@ -1988,25 +2487,15 @@ function Aprovisionamiento() {
                 />
               </div>
 
-              <div style={estilos.grupoCampo}>
-                <label htmlFor="plataformas-caso" style={estilos.etiqueta}>Plataformas relacionadas</label>
-                <select
-                  id="plataformas-caso"
-                  multiple
-                  value={formulario.plataformas_ids}
-                  onChange={(evento) => cambiarLista(evento, "plataformas_ids")}
-                  style={{ ...estilos.campo, minHeight: 100 }}
-                >
-                  {plataformas.map((plataforma) => (
-                    <option key={plataforma.id} value={plataforma.id}>
-                      {plataforma.nombre}
-                    </option>
-                  ))}
-                </select>
-                <small style={{ color: "#64748b" }}>
-                  Selección múltiple: Ctrl (Windows) o Cmd (Mac).
-                </small>
-              </div>
+              <SelectorPlataformas
+                titulo="Plataformas relacionadas"
+                idPrefix="crear-plataformas"
+                plataformas={plataformas}
+                seleccionadas={formulario.plataformas_ids}
+                busqueda={busquedaPlataformas}
+                onBusquedaChange={setBusquedaPlataformas}
+                onToggle={cambiarPlataformaFormulario}
+              />
 
               <div
                 style={{
